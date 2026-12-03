@@ -254,3 +254,26 @@ a.cart-line-name:hover { text-decoration: underline; text-underline-offset: 4px;
 .star-input-star:hover { transform: scale(1.12); }
 .star-input-star:has(input:focus-visible) { outline: 2px solid var(--ink); outline-offset: 2px; }
 .star-input-value { margin-left: var(--space-3); }
+
+/* ---- Reviews on the product page (SHOP-183, SHOP-184, SHOP-186) ---- */
+.product-rating-link { display: inline-block; margin-top: var(--space-2); text-decoration: none; }
+.product-rating-link:hover .star-rating { color: var(--ink); }
+.reviews { margin-top: var(--space-8); padding-top: var(--space-6); border-top: 1px solid var(--line); max-width: 820px; scroll-margin-top: 120px; }
+.reviews-title { font-size: var(--text-xl); margin: 0; }
+.reviews .section-head { flex-wrap: wrap; row-gap: var(--space-2); }
+.reviews-summary { display: flex; align-items: center; flex-wrap: wrap; gap: var(--space-3); }
+.reviews-average { font-size: 28px; font-weight: 500; letter-spacing: -0.02em; }
+.reviews-summary .stars { font-size: 16px; }
+.review-note { color: var(--ink-soft); margin: 0 0 var(--space-5); }
+.review-form { padding: var(--space-5); display: flex; flex-direction: column; gap: var(--space-4); align-items: flex-start; margin-bottom: var(--space-6); }
+.review-form .field { width: 100%; }
+.review-form-title { margin: 0; font-size: var(--text-lg); }
+.review-mine { padding: var(--space-5); display: flex; flex-direction: column; gap: var(--space-2); margin-bottom: var(--space-6); }
+.review-mine-comment { margin: 0; font-style: italic; }
+.review-mine-status { margin: 0; color: var(--lime-text); font-weight: 500; }
+.reviews-empty { margin: 0; }
+.review-list { list-style: none; margin: 0; padding: 0; border-top: 1px solid var(--line); }
+.review-item { padding: var(--space-4) 0; border-bottom: 1px solid var(--line); }
+.review-item-head { display: flex; flex-wrap: wrap; align-items: center; gap: var(--space-3); }
+.review-author { font-weight: 500; }
+.review-comment { margin: var(--space-2) 0 0; white-space: pre-line; max-width: 64ch; }
