@@ -244,3 +244,13 @@ a.cart-line-name:hover { text-decoration: underline; text-underline-offset: 4px;
 .invoice-email.is-sent::before { content: "✓ "; color: var(--lime-text); font-weight: 600; }
 .invoice-email.is-failed { color: var(--danger); }
 @media print { .invoice-email { display: none; } }
+
+/* ---- Star rating input (SHOP-182) ---- */
+.star-input { border: 0; margin: 0; padding: 0; min-width: 0; }
+.star-input legend { padding: 0; margin-bottom: var(--space-2); }
+.star-input-row { display: flex; align-items: center; gap: 2px; }
+.star-input-star { font-size: 30px; line-height: 1; color: var(--line); cursor: pointer; padding: 2px; transition: color .1s, transform .1s; }
+.star-input-star.is-on { color: var(--gold); }
+.star-input-star:hover { transform: scale(1.12); }
+.star-input-star:has(input:focus-visible) { outline: 2px solid var(--ink); outline-offset: 2px; }
+.star-input-value { margin-left: var(--space-3); }
