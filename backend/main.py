@@ -184,6 +184,16 @@ SORT_OPTIONS = {
     "popularity": "products.sold_count DESC, products.id ASC",
 }
 DEFAULT_ORDER = "products.id ASC"
+# SHOP-164: her ürünün ortalama puanı ve değerlendirme sayısı.
+
+RATING_JOIN = (
+    "LEFT JOIN (SELECT product_id, AVG(rating) AS average_rating, COUNT(*) AS review_count "
+    "FROM reviews GROUP BY product_id) AS ratings ON ratings.product_id = products.id "
+)
+RATING_COLUMNS = (
+    "ROUND(ratings.average_rating, 1) AS average_rating, "
+    "COALESCE(ratings.review_count, 0) AS review_count"
+)
 
 
 # %, _ and \ are special in LIKE, so escape them to search for the text as typed.
@@ -207,9 +217,10 @@ def list_products(
     order_by = SORT_OPTIONS[sort] if sort is not None else DEFAULT_ORDER
 
     query = (
-        "SELECT products.*, categories.name AS category "
+        "SELECT products.*, categories.name AS category, " + RATING_COLUMNS + " "
         "FROM products "
         "JOIN categories ON products.category_id = categories.id "
+        + RATING_JOIN
     )
     conditions = []
     params = []
@@ -235,7 +246,11 @@ def list_products(
 def get_product(product_id: int):
     connection = get_connection()
     with connection.cursor() as cursor:
-        cursor.execute("SELECT * FROM products WHERE id = %s", (product_id,))
+        cursor.execute(
+    "SELECT products.*, " + RATING_COLUMNS + " FROM products "
+    + RATING_JOIN + "WHERE products.id = %s",
+    (product_id,),
+)
         product = cursor.fetchone()
     connection.close()
 
