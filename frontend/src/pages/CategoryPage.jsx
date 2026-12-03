@@ -3,6 +3,7 @@ import { Link, useParams } from "react-router-dom";
 import { getCategories, getProductsByCategory } from "../api/catalog";
 import ProductCard from "../components/ProductCard";
 import SortSelect from "../components/SortSelect";
+import ErrorState from "../components/ErrorState";
 import VinylLoader from "../components/VinylLoader";
 import { useSortParam } from "../utils/useSortParam";
 
@@ -12,6 +13,7 @@ export default function CategoryPage() {
   // keep the category name with the result so an old response is never shown for a new category
   // (sort is kept too: a new sort keeps the old list on screen, faded, until the new order arrives)
   const [result, setResult] = useState({ name: null, sort: "", exists: true, products: [], error: "" });
+  const [reload, setReload] = useState(0); // SHOP-194: "Try again" asks the API once more
 
   useEffect(() => {
     let cancelled = false;
@@ -25,12 +27,17 @@ export default function CategoryPage() {
         error: err.status === 0 ? err.message : "Couldn't load products. Please try again.",
       }));
     return () => { cancelled = true; };
-  }, [name, sort]);
+  }, [name, sort, reload]);
 
-  if (result.name !== name) return <VinylLoader />;
+  if (result.name !== name) return <VinylLoader label="Loading products…" />;
 
   if (result.error) {
-    return <section className="page page-message error" role="alert">{result.error}</section>;
+    return (
+      <ErrorState
+        message={result.error}
+        onRetry={() => { setResult((r) => ({ ...r, name: null })); setReload((n) => n + 1); }}
+      />
+    );
   }
 
   if (!result.exists) {
@@ -53,7 +60,11 @@ export default function CategoryPage() {
       </div>
 
       {count === 0 ? (
-        <p className="page-message">No products in this category yet.</p>
+        <div className="card empty-state">
+          <span className="mono-xs">No products</span>
+          <h3>No products in this category yet.</h3>
+          <Link to="/" className="btn btn-ghost">Back to home</Link>
+        </div>
       ) : (
         <>
           <div className="list-toolbar">
