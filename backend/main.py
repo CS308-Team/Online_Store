@@ -8,7 +8,7 @@ import bcrypt
 import jwt
 from dotenv import load_dotenv
 from pydantic import BaseModel, EmailStr, Field
-from fastapi import Depends, FastAPI, HTTPException
+from fastapi import Depends, FastAPI, HTTPException, Response
 from fastapi.security import HTTPAuthorizationCredentials, HTTPBearer
 
 from invoice_mail import build_invoice_pdf, send_invoice_email
@@ -589,16 +589,21 @@ def change_status(order_id : int,  status_data : OrderStatusUpdate, current_user
         connection.close()
     return {"old_status": order_stat["status"], "new_status": status_data.status}
 
-def read_invoice(cursor, order_id: int, user_id: int) -> dict | None:
-    """Invoice of one order if it belongs to user_id, otherwise None. Used by the endpoint and the e-mail."""
-    cursor.execute(
+def read_invoice(cursor, order_id: int, user_id: int | None) -> dict | None:
+    """Invoice of one order if it belongs to user_id, otherwise None. Used by the endpoint and the e-mail.
+    user_id=None reads the order whoever placed it (product manager, SHOP-226)."""
+    query = (
         "SELECT orders.id, orders.created_at, orders.status, orders.total_price, "
         "orders.card_last4, orders.delivery_address, orders.email_sent, "
         "users.name, users.email, users.tax_id, users.home_address "
         "FROM orders JOIN users ON orders.user_id = users.id "
-        "WHERE orders.id = %s AND orders.user_id = %s",
-        (order_id, user_id),
+        "WHERE orders.id = %s"
     )
+    params = (order_id,)
+    if user_id is not None:
+        query += " AND orders.user_id = %s"
+        params = (order_id, user_id)
+    cursor.execute(query, params)
     order = cursor.fetchone()
     if order is None:
         return None
@@ -630,20 +635,55 @@ def read_invoice(cursor, order_id: int, user_id: int) -> dict | None:
     }
 
 
-# SHOP-150, SHOP-151 (story SHOP-88): invoice of one order, only for the customer who placed it.
-# Another customer's order answers 404 like a missing one, so order ids cannot be probed.
-@app.get("/orders/{order_id:int}/invoice")
-def get_invoice(order_id: int, current_user: dict = Depends(get_current_user)):
+def find_invoice(order_id: int, current_user: dict) -> dict:
+    """SHOP-151, SHOP-226: a customer gets only their own invoice, a product manager gets any invoice.
+    Another customer's order answers 404 like a missing one, so order ids cannot be probed."""
+    owner_id = None if current_user["role"] == PRODUCT_MANAGER else current_user["id"]
     connection = get_connection()
     try:
         with connection.cursor() as cursor:
-            invoice = read_invoice(cursor, order_id, current_user["id"])
+            invoice = read_invoice(cursor, order_id, owner_id)
     finally:
         connection.close()
 
     if invoice is None:
         raise HTTPException(status_code=404, detail="Invoice not found")
     return invoice
+
+
+# SHOP-150, SHOP-151 (story SHOP-88), SHOP-226 (story SHOP-159): invoice of one order.
+@app.get("/orders/{order_id:int}/invoice")
+def get_invoice(order_id: int, current_user: dict = Depends(get_current_user)):
+    return find_invoice(order_id, current_user)
+
+
+# SHOP-226 (story SHOP-159): the same invoice as a PDF download, same access rule as above.
+@app.get("/orders/{order_id:int}/invoice/pdf")
+def download_invoice_pdf(order_id: int, current_user: dict = Depends(get_current_user)):
+    invoice = find_invoice(order_id, current_user)
+    return Response(
+        content=build_invoice_pdf(invoice),
+        media_type="application/pdf",
+        headers={"Content-Disposition": f'attachment; filename="invoice_{order_id}.pdf"'},
+    )
+
+
+# SHOP-225 (story SHOP-159): every invoice for the product manager, newest first.
+@app.get("/invoices")
+def list_invoices(current_user: dict = Depends(require_role(PRODUCT_MANAGER))):
+    connection = get_connection()
+    try:
+        with connection.cursor() as cursor:
+            cursor.execute(
+                "SELECT orders.id AS order_id, users.name AS customer_name, "
+                "orders.created_at, orders.total_price "
+                "FROM orders JOIN users ON orders.user_id = users.id "
+                "ORDER BY orders.created_at DESC, orders.id DESC"
+            )
+            invoices = cursor.fetchall()
+    finally:
+        connection.close()
+    return invoices
 
 
 # SHOP-152, SHOP-153, SHOP-155 (story SHOP-89): build the PDF and e-mail it after the order is saved.
