@@ -286,3 +286,15 @@ a.cart-line-name:hover { text-decoration: underline; text-underline-offset: 4px;
   .order-items li { flex-wrap: wrap; }
   .order-item-review { margin-left: 0; margin-top: var(--space-2); }
 }
+
+/* ---- Pending comments page (SHOP-188) ---- */
+.pending-intro { margin: 0 0 var(--space-2); }
+.pending-notice { min-height: 1.5em; margin: 0 0 var(--space-4); color: var(--lime-text); font-weight: 500; }
+.pending-list { list-style: none; margin: 0; padding: 0; display: flex; flex-direction: column; gap: var(--space-3); max-width: 900px; }
+.pending-item { padding: var(--space-5); display: flex; flex-direction: column; gap: var(--space-3); }
+.pending-item-head { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: var(--space-3); }
+.pending-product { font-size: var(--text-lg); letter-spacing: -0.02em; text-decoration: none; }
+.pending-product:hover { text-decoration: underline; text-underline-offset: 4px; }
+.pending-comment { margin: 0; white-space: pre-line; }
+.pending-item-foot { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: var(--space-3); }
+.pending-actions { display: flex; gap: var(--space-2); }
