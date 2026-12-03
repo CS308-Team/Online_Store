@@ -277,3 +277,12 @@ a.cart-line-name:hover { text-decoration: underline; text-underline-offset: 4px;
 .review-item-head { display: flex; flex-wrap: wrap; align-items: center; gap: var(--space-3); }
 .review-author { font-weight: 500; }
 .review-comment { margin: var(--space-2) 0 0; white-space: pre-line; max-width: 64ch; }
+
+/* ---- Ratings on cards and "Write a review" in order history (SHOP-185, SHOP-187) ---- */
+.product-card .star-rating, .product-card-norating { margin-top: var(--space-1); }
+.product-card-norating { color: var(--line); }
+.order-item-review { margin-left: var(--space-3); flex-shrink: 0; }
+@media (max-width: 560px) {
+  .order-items li { flex-wrap: wrap; }
+  .order-item-review { margin-left: 0; margin-top: var(--space-2); }
+}
