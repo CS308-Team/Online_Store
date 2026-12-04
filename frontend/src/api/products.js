@@ -5,14 +5,16 @@ import { apiRequest } from "./client";
 // (SHOP-97, backend SHOP-75). The backend answers 400 to any other sort value.
 // includeInactive (SHOP-175): the product manager's list also asks for deactivated
 // products with include_inactive=true (backend SHOP-228); the catalog never does.
-export function listProducts({ categoryName, search, sort, includeInactive } = {}) {
+// token: the backend only sends inactive products and cost to the product manager,
+// so the manager's pages pass their login token.
+export function listProducts({ categoryName, search, sort, includeInactive, token } = {}) {
   const params = new URLSearchParams();
   if (categoryName) params.set("category_name", categoryName);
   if (search) params.set("search", search);
   if (sort) params.set("sort", sort);
   if (includeInactive) params.set("include_inactive", "true");
   const qs = params.toString();
-  return apiRequest(`/products${qs ? `?${qs}` : ""}`);
+  return apiRequest(`/products${qs ? `?${qs}` : ""}`, { token });
 }
 
 // GET /products?search=...&sort=... (backend: SHOP-76). If the backend ignores
@@ -62,8 +64,9 @@ export async function listShelfProducts(limit = 8) {
 }
 
 // GET /products/{id} → product · 404 not found (SHOP-100)
-export function getProduct(id) {
-  return apiRequest(`/products/${encodeURIComponent(id)}`);
+// token: optional; with the product manager's token the answer includes cost (SHOP-227)
+export function getProduct(id, token) {
+  return apiRequest(`/products/${encodeURIComponent(id)}`, { token });
 }
 
 // PATCH /products/{id}/stock (product manager only) → { product_id, old_stock, new_stock }

@@ -28,11 +28,11 @@ export default function ProductStockPage() {
 
   useEffect(() => {
     let active = true;
-    listProducts({ includeInactive: true })
+    listProducts({ includeInactive: true, token: auth.token })
       .then((products) => active && setState({ loading: false, products, error: null }))
       .catch((error) => active && setState({ loading: false, products: [], error }));
     return () => { active = false; };
-  }, [reload]);
+  }, [reload, auth.token]);
 
   const saveStock = async (productId, stock) => {
     const result = await updateStock(productId, stock, auth.token);

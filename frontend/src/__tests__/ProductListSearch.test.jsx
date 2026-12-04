@@ -95,3 +95,12 @@ describe("Product list for the product manager (SHOP-175)", () => {
     expect(screen.getByLabelText("Search products by name").value).toBe("");
   });
 });
+
+describe("Product manager token (SHOP-160)", () => {
+  it("sends the manager's token so inactive products and cost come back", async () => {
+    const fetchMock = mockApi();
+    renderPage();
+    await screen.findByText("Rega Planar 1");
+    expect(fetchMock.mock.calls[0][1].headers.Authorization).toBe("Bearer t0k");
+  });
+});
