@@ -84,3 +84,15 @@ CREATE TABLE deliveries (
     FOREIGN KEY (user_id)    REFERENCES users(id),
     FOREIGN KEY (product_id) REFERENCES products(id)
 );
+CREATE TABLE reviews (
+    id             INT AUTO_INCREMENT PRIMARY KEY,
+    user_id        INT NOT NULL,
+    product_id     INT NOT NULL,
+    rating         TINYINT NOT NULL CHECK (rating BETWEEN 1 AND 5),
+    comment        TEXT NULL,
+    comment_status VARCHAR(20) NULL,  -- NULL (yorum yok) | 'pending' | 'approved' | 'rejected'
+    created_at     DATETIME NOT NULL DEFAULT CURRENT_TIMESTAMP,
+    UNIQUE (user_id, product_id),     -- her müşteri bir ürüne bir kez
+    FOREIGN KEY (user_id)    REFERENCES users(id)    ON DELETE CASCADE,
+    FOREIGN KEY (product_id) REFERENCES products(id) ON DELETE CASCADE
+);

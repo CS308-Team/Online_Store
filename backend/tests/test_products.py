@@ -168,3 +168,14 @@ def test_search_works_with_sort():
         "Jazz Classics CD",
         "Kind of Blue",
     ]
+# SHOP-164
+def test_products_include_rating_summary():
+    for product in client.get("/products").json():
+        assert "average_rating" in product
+        assert "review_count" in product
+
+
+def test_product_detail_includes_rating_summary():
+    product = client.get("/products/3").json()
+    assert "average_rating" in product
+    assert product["review_count"] >= 0
