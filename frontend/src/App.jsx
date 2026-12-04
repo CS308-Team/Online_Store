@@ -1,6 +1,7 @@
 import { Route, Routes } from "react-router-dom";
 import RoleRoute from "./auth/RoleRoute";
 import Header from "./components/Header";
+import ManagerLayout from "./components/ManagerLayout";
 import CartPage from "./pages/CartPage";
 import CategoryPage from "./pages/CategoryPage";
 import CheckoutPage from "./pages/CheckoutPage";
@@ -43,10 +44,12 @@ export default function App() {
               description="Prices, discounts and invoices will appear here." />} />
           </Route>
           <Route element={<RoleRoute allowed={["Product Manager"]} />}>
-            <Route path="/product-manager" element={<RoleHomePage title="Product dashboard"
-              description="Stock, the delivery list and review approvals will appear here." />} />
-            <Route path="/product-manager/deliveries" element={<DeliveryListPage />} />
-            <Route path="/product-manager/reviews" element={<PendingReviewsPage />} />
+            <Route element={<ManagerLayout />}>
+              <Route path="/product-manager" element={<RoleHomePage title="Product dashboard"
+                description="Stock, the delivery list and review approvals will appear here." />} />
+              <Route path="/product-manager/deliveries" element={<DeliveryListPage />} />
+              <Route path="/product-manager/reviews" element={<PendingReviewsPage />} />
+            </Route>
           </Route>
           <Route element={<RoleRoute allowed={["Support Agent"]} />}>
             <Route path="/support" element={<RoleHomePage title="Support dashboard"
