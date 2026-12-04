@@ -77,7 +77,7 @@ def test_rename_keeping_own_name_is_allowed(monkeypatch):
 
 def test_rename_to_another_categorys_name_returns_409(monkeypatch):
     _, connection = use_fake_db(monkeypatch, [{"id": 3}, {"id": 2}])
-    response = client.patch("/categories/3", json={"name": "Vinyl Records"}, headers=auth())
+    response = client.patch("/categories/3", json={"name": "Vinyl"}, headers=auth())
     assert response.status_code == 409
     assert not connection.committed
 

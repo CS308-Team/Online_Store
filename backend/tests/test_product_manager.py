@@ -154,10 +154,10 @@ def test_catalog_only_lists_active_products(monkeypatch):
 
 def test_search_and_category_only_list_active_products(monkeypatch):
     cursor, _ = use_fake_db(monkeypatch)
-    client.get("/products", params={"search": "jazz", "category_name": "Vinyl Records"})
+    client.get("/products", params={"search": "jazz", "category_name": "Vinyl"})
     query, params = cursor.queries[0]
     assert "products.is_active = TRUE AND categories.name = %s AND" in query
-    assert params == ["Vinyl Records", "%jazz%", "%jazz%"]
+    assert params == ["Vinyl", "%jazz%", "%jazz%"]
 
 
 def test_customer_cannot_ask_for_inactive_products(monkeypatch):

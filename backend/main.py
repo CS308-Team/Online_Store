@@ -9,7 +9,7 @@ import bcrypt
 import jwt
 from dotenv import load_dotenv
 from pydantic import BaseModel, EmailStr, Field
-from fastapi import Depends, FastAPI, HTTPException, Response
+from fastapi import Depends, FastAPI, HTTPException, Query, Response
 from fastapi.security import HTTPAuthorizationCredentials, HTTPBearer
 
 from invoice_mail import build_invoice_pdf, send_invoice_email
@@ -228,6 +228,7 @@ SORT_OPTIONS = {
     "price_asc": "products.price ASC, products.id ASC",
     "price_desc": "products.price DESC, products.id ASC",
     "popularity": "products.sold_count DESC, products.id ASC",
+    "newest": "products.id DESC",  # SHOP-244: products have no added date, a higher id is newer
 }
 DEFAULT_ORDER = "products.id ASC"
 
@@ -243,6 +244,7 @@ def list_products(
     sort: str | None = None,
     search: str | None = None,
     include_inactive: bool = False,
+    limit: int | None = Query(default=None, ge=1, le=100),  # SHOP-244: home page shelf asks for 8
     viewer: dict | None = Depends(get_optional_user),
 ):
     manager = is_product_manager(viewer)
@@ -276,6 +278,9 @@ def list_products(
     if conditions:
         query += "WHERE " + " AND ".join(conditions) + " "
     query += f"ORDER BY {order_by}"
+    if limit is not None:
+        query += " LIMIT %s"
+        params.append(limit)
 
     connection = get_connection()
     with connection.cursor() as cursor:
