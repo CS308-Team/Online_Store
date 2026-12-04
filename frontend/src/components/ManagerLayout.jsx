@@ -1,11 +1,12 @@
 import { NavLink, Outlet } from "react-router-dom";
 
-// Only pages that exist are listed. Categories get a link when its page is built.
+// Only pages that exist are listed.
 const MANAGER_LINKS = [
   { to: "/product-manager", label: "Overview", end: true },
   { to: "/product-manager/deliveries", label: "Deliveries" },
   { to: "/product-manager/products", label: "Products" },
   { to: "/product-manager/invoices", label: "Invoices" }, // SHOP-173
+  { to: "/product-manager/categories", label: "Categories" }, // SHOP-179
   { to: "/product-manager/reviews", label: "Comments" },
 ];
 

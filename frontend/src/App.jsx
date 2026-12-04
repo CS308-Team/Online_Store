@@ -3,6 +3,7 @@ import RoleRoute from "./auth/RoleRoute";
 import Header from "./components/Header";
 import ManagerLayout from "./components/ManagerLayout";
 import CartPage from "./pages/CartPage";
+import CategoryManagerPage from "./pages/CategoryManagerPage";
 import CategoryPage from "./pages/CategoryPage";
 import CheckoutPage from "./pages/CheckoutPage";
 import DeliveryListPage from "./pages/DeliveryListPage";
@@ -52,6 +53,7 @@ export default function App() {
               <Route path="/product-manager/deliveries" element={<DeliveryListPage />} />
               <Route path="/product-manager/products" element={<ProductStockPage />} />
               <Route path="/product-manager/invoices" element={<InvoiceListPage />} />
+              <Route path="/product-manager/categories" element={<CategoryManagerPage />} />
               <Route path="/product-manager/reviews" element={<PendingReviewsPage />} />
             </Route>
           </Route>
