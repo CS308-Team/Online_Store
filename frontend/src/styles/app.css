@@ -365,3 +365,8 @@ a.cart-line-name:hover { text-decoration: underline; text-underline-offset: 4px;
 .stock-row-out td:nth-child(2) { color: var(--danger); }
 .stock-summary-low { color: var(--lime-text); }
 .stock-legend { margin: calc(var(--space-3) * -1) 0 var(--space-4); font-size: var(--text-sm); }
+
+/* SHOP-175: product manager's product list — search and inactive rows */
+.product-search { display: flex; align-items: center; gap: var(--space-4); margin-bottom: var(--space-4); }
+.product-search .input { max-width: 320px; }
+.product-row-inactive td { color: var(--ink-soft); }

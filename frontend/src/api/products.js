@@ -3,11 +3,14 @@ import { apiRequest } from "./client";
 // GET /products?category_name=...&search=...&sort=...
 // Empty parameters are not sent. sort: "price_asc" | "price_desc" | "popularity"
 // (SHOP-97, backend SHOP-75). The backend answers 400 to any other sort value.
-export function listProducts({ categoryName, search, sort } = {}) {
+// includeInactive (SHOP-175): the product manager's list also asks for deactivated
+// products with include_inactive=true (backend SHOP-228); the catalog never does.
+export function listProducts({ categoryName, search, sort, includeInactive } = {}) {
   const params = new URLSearchParams();
   if (categoryName) params.set("category_name", categoryName);
   if (search) params.set("search", search);
   if (sort) params.set("sort", sort);
+  if (includeInactive) params.set("include_inactive", "true");
   const qs = params.toString();
   return apiRequest(`/products${qs ? `?${qs}` : ""}`);
 }

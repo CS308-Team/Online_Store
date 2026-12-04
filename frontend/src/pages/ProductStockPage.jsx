@@ -1,10 +1,11 @@
-import { useEffect, useState } from "react";
+import { useEffect, useMemo, useState } from "react";
 import { listProducts, updateStock } from "../api/products";
 import { useAuth } from "../auth/useAuth";
 import ErrorState from "../components/ErrorState";
 import StockCell from "../components/StockCell";
 import VinylLoader from "../components/VinylLoader";
 import { formatPrice } from "../utils/format";
+import { isActive } from "../utils/productStatus";
 import { LOW_STOCK, stockLevel } from "../utils/stock";
 
 const LEVEL_TAG = {
@@ -16,10 +17,11 @@ export default function ProductStockPage() {
   const { auth } = useAuth();
   const [state, setState] = useState({ loading: true, products: [], error: null });
   const [reload, setReload] = useState(0);
+  const [query, setQuery] = useState("");
 
   useEffect(() => {
     let active = true;
-    listProducts()
+    listProducts({ includeInactive: true })
       .then((products) => active && setState({ loading: false, products, error: null }))
       .catch((error) => active && setState({ loading: false, products: [], error }));
     return () => { active = false; };
@@ -33,6 +35,13 @@ export default function ProductStockPage() {
       products: st.products.map((p) => (p.id === productId ? { ...p, quantity_in_stock: saved } : p)),
     }));
   };
+
+  // SHOP-175: search by name
+  const needle = query.trim().toLowerCase();
+  const shown = useMemo(
+    () => (needle ? state.products.filter((p) => String(p.name ?? "").toLowerCase().includes(needle)) : state.products),
+    [state.products, needle]
+  );
 
   if (state.loading) return <VinylLoader label="Loading products…" />;
 
@@ -60,22 +69,40 @@ export default function ProductStockPage() {
 
       <p className="muted stock-legend">Products with {LOW_STOCK} or fewer left are marked as low stock.</p>
 
+      {products.length > 0 && (
+        <div className="product-search">
+          <label htmlFor="product-search" className="visually-hidden">Search products by name</label>
+          <input id="product-search" type="search" className="input" placeholder="Search by name"
+                 value={query} onChange={(e) => setQuery(e.target.value)} autoComplete="off" />
+          {needle && <span className="mono-xs">Showing {shown.length} of {products.length}</span>}
+        </div>
+      )}
+
       {products.length === 0 ? (
         <div className="card empty-state">
           <span className="mono-xs">No products</span>
           <h3>There are no products in the store yet.</h3>
         </div>
+      ) : shown.length === 0 ? (
+        <div className="card empty-state">
+          <span className="mono-xs">No match</span>
+          <h3>No product name contains “{query.trim()}”.</h3>
+          <button type="button" className="btn btn-sm btn-ghost" onClick={() => setQuery("")}>Clear search</button>
+        </div>
       ) : (
         <div className="table-scroll">
           <table className="table stock-table">
             <thead>
-              <tr><th>ID</th><th>Product</th><th>Category</th><th>Price</th><th>Stock</th><th>Level</th></tr>
+              <tr><th>ID</th><th>Product</th><th>Category</th><th>Price</th><th>Stock</th><th>Level</th><th>Status</th></tr>
             </thead>
             <tbody>
-              {products.map((p) => {
+              {shown.map((p) => {
                 const level = stockLevel(p.quantity_in_stock);
+                const active = isActive(p);
+                const rowClass = [level === "ok" ? "" : `stock-row-${level}`, active ? "" : "product-row-inactive"]
+                  .filter(Boolean).join(" ") || undefined;
                 return (
-                  <tr key={p.id} className={level === "ok" ? undefined : `stock-row-${level}`}>
+                  <tr key={p.id} className={rowClass}>
                     <td className="mono-xs">#{p.id}</td>
                     <td>{p.name}{p.model && <div className="mono-xs">{p.model}</div>}</td>
                     <td className="muted">{p.category}</td>
@@ -86,6 +113,7 @@ export default function ProductStockPage() {
                         ? <span className={LEVEL_TAG[level].className}>{LEVEL_TAG[level].label}</span>
                         : <span className="mono-xs">In stock</span>}
                     </td>
+                    <td>{active ? <span className="mono-xs text-ok">Active</span> : <span className="tag">Inactive</span>}</td>
                   </tr>
                 );
               })}
