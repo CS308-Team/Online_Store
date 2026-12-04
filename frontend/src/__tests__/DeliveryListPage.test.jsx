@@ -29,11 +29,12 @@ function mockApi({ deliveriesBody = deliveries, status = 200, productsFail = fal
   });
 }
 
-const renderPage = () => render(
+const renderPage = (path = "/product-manager/deliveries") => render(
   <AuthContext.Provider value={{ auth: { token: "t0k", role: "Product Manager" }, isLoggedIn: true }}>
-    <MemoryRouter><DeliveryListPage /></MemoryRouter>
+    <MemoryRouter initialEntries={[path]}><DeliveryListPage /></MemoryRouter>
   </AuthContext.Provider>
 );
+const chip = (name) => screen.getByRole("button", { name: new RegExp(`^${name} \\d+$`) });
 
 describe("DeliveryListPage", () => {
   it("shows the spinning record while loading", () => {
@@ -85,7 +86,7 @@ describe("DeliveryListPage", () => {
     const spy = mockApi();
     renderPage();
     fireEvent.click((await screen.findAllByText("Mark in transit"))[0]);
-    await screen.findAllByText("In transit");
+    await waitFor(() => expect(screen.getAllByText("In transit", { selector: ".tag" }).length).toBe(2));
     const call = spy.mock.calls.find(([, o]) => o?.method === "PATCH");
     expect(String(call[0])).toContain("/orders/5/status");
     expect(JSON.parse(call[1].body)).toEqual({ status: "in-transit" });
@@ -95,7 +96,7 @@ describe("DeliveryListPage", () => {
     mockApi();
     renderPage();
     fireEvent.click((await screen.findAllByText("Mark in transit"))[0]);
-    expect((await screen.findAllByText("In transit")).length).toBe(2);
+    await waitFor(() => expect(screen.getAllByText("In transit", { selector: ".tag" }).length).toBe(2));
     expect(screen.getAllByText("Mark delivered").length).toBe(2);
   });
   it("counts the orders still to deliver", async () => {
@@ -166,5 +167,55 @@ describe("DeliveryListPage", () => {
     renderPage();
     fireEvent.click((await screen.findAllByText("Mark in transit"))[0]);
     expect((await screen.findByRole("alert")).textContent).toContain("Couldn't update the order status");
+  });
+
+  it("shows a filter for every status with counts", async () => {
+    mockApi();
+    renderPage();
+    await screen.findAllByText("Blue Train LP");
+    expect(chip("All").textContent).toBe("All 3");
+    expect(chip("Processing").textContent).toBe("Processing 2");
+    expect(chip("In transit").textContent).toBe("In transit 0");
+    expect(chip("Delivered").textContent).toBe("Delivered 1");
+    expect(chip("All").getAttribute("aria-pressed")).toBe("true");
+  });
+  it("shows only the rows with the chosen status", async () => {
+    mockApi();
+    renderPage();
+    await screen.findAllByText("Blue Train LP");
+    fireEvent.click(chip("Delivered"));
+    expect(screen.getAllByRole("row").length).toBe(2);
+    expect(screen.getByText("#12")).toBeTruthy();
+    expect(screen.queryByText("#11")).toBeNull();
+    expect(chip("Delivered").getAttribute("aria-pressed")).toBe("true");
+  });
+  it("reads the filter from the URL", async () => {
+    mockApi();
+    renderPage("/product-manager/deliveries?status=processing");
+    await screen.findAllByText("Rega Planar 1");
+    expect(screen.getAllByRole("row").length).toBe(3);
+    expect(screen.queryByText("#12")).toBeNull();
+  });
+  it("ignores an unknown filter in the URL", async () => {
+    mockApi();
+    renderPage("/product-manager/deliveries?status=lost");
+    await screen.findAllByText("Rega Planar 1");
+    expect(screen.getAllByRole("row").length).toBe(4);
+  });
+  it("shows an empty state when nothing matches and can go back to all", async () => {
+    mockApi();
+    renderPage();
+    await screen.findAllByText("Blue Train LP");
+    fireEvent.click(chip("In transit"));
+    expect(screen.getByText("No in transit orders right now.")).toBeTruthy();
+    fireEvent.click(screen.getByText("Show all deliveries"));
+    expect(screen.getAllByRole("row").length).toBe(4);
+  });
+  it("moves a row to its new filter after a status change", async () => {
+    mockApi();
+    renderPage("/product-manager/deliveries?status=processing");
+    fireEvent.click((await screen.findAllByText("Mark in transit"))[0]);
+    await waitFor(() => expect(screen.getByText("No processing orders right now.")).toBeTruthy());
+    expect(chip("In transit").textContent).toBe("In transit 2");
   });
 });

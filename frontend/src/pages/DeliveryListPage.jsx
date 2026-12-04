@@ -1,4 +1,5 @@
 import { useEffect, useState } from "react";
+import { useSearchParams } from "react-router-dom";
 import { getDeliveries, updateOrderStatus } from "../api/orders";
 import { listProducts } from "../api/products";
 import { useAuth } from "../auth/useAuth";
@@ -11,6 +12,13 @@ const STATUS_LABEL = { processing: "Processing", "in-transit": "In transit", del
 // each status can only move one step forward
 const NEXT_STATUS = { processing: "in-transit", "in-transit": "delivered" };
 const ACTION_LABEL = { "in-transit": "Mark in transit", delivered: "Mark delivered" };
+
+const FILTERS = [
+  { value: "all", label: "All" },
+  { value: "processing", label: "Processing" },
+  { value: "in-transit", label: "In transit" },
+  { value: "delivered", label: "Delivered" },
+];
 
 const statusErrorMessage = (err) => {
   if (err.status === 0) return err.message;
@@ -26,6 +34,10 @@ export default function DeliveryListPage() {
   const [busyOrder, setBusyOrder] = useState(null);
   const [confirming, setConfirming] = useState(null); // order waiting for "delivered" confirmation
   const [actionError, setActionError] = useState(null);
+  // kept in the URL so a refresh or a shared link keeps the filter
+  const [params, setParams] = useSearchParams();
+  const filter = FILTERS.some((f) => f.value === params.get("status")) ? params.get("status") : "all";
+  const setFilter = (value) => setParams(value === "all" ? {} : { status: value }, { replace: true });
 
   useEffect(() => {
     let active = true;
@@ -73,6 +85,9 @@ export default function DeliveryListPage() {
   }
 
   const { deliveries, names } = state;
+  const countFor = (value) => (value === "all" ? deliveries.length : deliveries.filter((d) => d.status === value).length);
+  const shown = filter === "all" ? deliveries : deliveries.filter((d) => d.status === filter);
+  const filterLabel = FILTERS.find((f) => f.value === filter).label.toLowerCase();
   const open = deliveries.filter((d) => d.status !== "delivered").length;
 
   return (
@@ -81,6 +96,18 @@ export default function DeliveryListPage() {
         <h1 className="page-title">Deliveries</h1>
         <span className="mono-xs" role="status">{open} to deliver · {deliveries.length} total</span>
       </div>
+
+      {deliveries.length > 0 && (
+        <div className="delivery-filters" role="group" aria-label="Filter by status">
+          {FILTERS.map((f) => (
+            <button key={f.value} type="button" aria-pressed={filter === f.value}
+              className={"filter-chip mono" + (filter === f.value ? " active" : "")}
+              onClick={() => setFilter(f.value)}>
+              {f.label} <span className="filter-count">{countFor(f.value)}</span>
+            </button>
+          ))}
+        </div>
+      )}
 
       {actionError && (
         <p className="delivery-error" role="alert">Order #{actionError.orderId}: {actionError.message}</p>
@@ -92,6 +119,12 @@ export default function DeliveryListPage() {
           <h3>No orders to deliver yet.</h3>
           <p className="muted">New orders appear here as soon as a customer pays.</p>
         </div>
+      ) : shown.length === 0 ? (
+        <div className="card empty-state">
+          <span className="mono-xs">No matches</span>
+          <h3>No {filterLabel} orders right now.</h3>
+          <button type="button" className="link" onClick={() => setFilter("all")}>Show all deliveries</button>
+        </div>
       ) : (
         <div className="table-scroll">
           <table className="table">
@@ -102,7 +135,7 @@ export default function DeliveryListPage() {
               </tr>
             </thead>
             <tbody>
-              {deliveries.map((d) => (
+              {shown.map((d) => (
                 <tr key={d.id}>
                   <td className="mono-xs">#{d.id}<div>Order #{d.order_id}</div></td>
                   <td className="mono-xs">#{d.customer_id}</td>
