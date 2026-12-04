@@ -715,7 +715,7 @@ def has_delivered(cursor, user_id, product_id) -> bool:
         "AND (d.completed = TRUE OR o.status = 'delivered') LIMIT 1",
         (user_id, product_id))
     return cursor.fetchone() is not None
-# SHOP-163: teslim edilmiş ürünü puanla / yorumla.
+
 
 @app.post("/products/{product_id:int}/reviews", status_code=201)
 def create_review(product_id: int, data: ReviewRequest,
@@ -745,7 +745,7 @@ def create_review(product_id: int, data: ReviewRequest,
     finally:
         connection.close()
     return {"id": review_id, "rating": data.rating, "comment_status": comment_status}
-# SHOP-163: ürün sayfası için ortalama puan + sadece onaylı yorumlar (herkese açık)
+
 @app.get("/products/{product_id:int}/reviews")
 def list_reviews(product_id: int):
     connection = get_connection()
@@ -775,7 +775,7 @@ def list_reviews(product_id: int):
     return {"average_rating": average, "rating_count": stats["count"], "reviews": reviews}
 
 
-# SHOP-163: frontend formu göstersin mi? (teslim edildi mi + daha önce değerlendirdi mi)
+
 @app.get("/products/{product_id:int}/my-review")
 def my_review(product_id: int, current_user: dict = Depends(require_role(CUSTOMER))):
     connection = get_connection()
@@ -791,7 +791,17 @@ def my_review(product_id: int, current_user: dict = Depends(require_role(CUSTOME
     finally:
         connection.close()
     return {"delivered": delivered, "review": review}
-# SHOP-163: Product Manager onay bekleyen yorumları görür 
+
+@app.get("/reviews/pending/count")
+def count_pending_reviews(current_user: dict = Depends(require_role(PRODUCT_MANAGER))):
+    connection = get_connection()
+    try:
+        with connection.cursor() as cursor:
+            cursor.execute("SELECT COUNT(*) AS count FROM reviews WHERE comment_status = 'pending'")
+            return {"count": cursor.fetchone()["count"]}
+    finally:
+        connection.close()
+
 @app.get("/reviews/pending")
 def list_pending_reviews(current_user: dict = Depends(require_role(PRODUCT_MANAGER))):
     connection = get_connection()
@@ -809,7 +819,7 @@ def list_pending_reviews(current_user: dict = Depends(require_role(PRODUCT_MANAG
             return cursor.fetchall()
     finally:
         connection.close()
-# SHOP-163: Product Manager yorumu onaylar ya da reddeder.
+
 @app.patch("/reviews/{review_id:int}")
 def moderate_review(review_id: int, data: ModerateRequest,
                     current_user: dict = Depends(require_role(PRODUCT_MANAGER))):

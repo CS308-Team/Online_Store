@@ -219,3 +219,15 @@ def test_rating_without_comment_cannot_be_moderated(monkeypatch):
 def test_customer_cannot_moderate():
     response = client.patch("/reviews/1", json={"action": "approve"}, headers=customer())
     assert response.status_code == 403
+
+
+def test_product_manager_gets_pending_count(monkeypatch):
+    cursor, _ = use_fake_db(monkeypatch, [{"count": 3}])
+    response = client.get("/reviews/pending/count", headers=product_manager())
+    assert response.status_code == 200
+    assert response.json() == {"count": 3}
+    assert "comment_status = 'pending'" in cursor.queries[-1][0]
+
+
+def test_customer_cannot_see_pending_count():
+    assert client.get("/reviews/pending/count", headers=customer()).status_code == 403
