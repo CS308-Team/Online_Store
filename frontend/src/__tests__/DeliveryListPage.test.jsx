@@ -1,5 +1,5 @@
 import { describe, it, expect, vi, afterEach } from "vitest";
-import { render, screen, cleanup, fireEvent, within } from "@testing-library/react";
+import { render, screen, cleanup, fireEvent, within, waitFor } from "@testing-library/react";
 import { MemoryRouter } from "react-router-dom";
 import { AuthContext } from "../auth/context";
 import DeliveryListPage from "../pages/DeliveryListPage";
@@ -112,5 +112,59 @@ describe("DeliveryListPage", () => {
     mockApi({ deliveriesBody: { detail: "boom" }, status: 500 });
     renderPage();
     expect(await screen.findByRole("alert")).toBeTruthy();
+  });
+
+  it("changes to in transit without asking", async () => {
+    mockApi();
+    renderPage();
+    fireEvent.click((await screen.findAllByText("Mark in transit"))[0]);
+    expect(screen.queryByRole("dialog")).toBeNull();
+  });
+  it("asks before marking an order delivered", async () => {
+    const spy = mockApi({ deliveriesBody: deliveries.map((d) => ({ ...d, status: d.status === "processing" ? "in-transit" : d.status })) });
+    renderPage();
+    fireEvent.click((await screen.findAllByText("Mark delivered"))[0]);
+    expect(screen.getByRole("dialog").textContent).toContain("Mark order #5 as delivered?");
+    expect(spy.mock.calls.some(([, o]) => o?.method === "PATCH")).toBe(false);
+  });
+  it("does nothing when the confirmation is cancelled", async () => {
+    const spy = mockApi({ deliveriesBody: deliveries.map((d) => ({ ...d, status: d.status === "processing" ? "in-transit" : d.status })) });
+    renderPage();
+    fireEvent.click((await screen.findAllByText("Mark delivered"))[0]);
+    fireEvent.click(screen.getByText("Cancel"));
+    expect(screen.queryByRole("dialog")).toBeNull();
+    expect(spy.mock.calls.some(([, o]) => o?.method === "PATCH")).toBe(false);
+  });
+  it("closes the confirmation with Escape", async () => {
+    mockApi({ deliveriesBody: deliveries.map((d) => ({ ...d, status: d.status === "processing" ? "in-transit" : d.status })) });
+    renderPage();
+    fireEvent.click((await screen.findAllByText("Mark delivered"))[0]);
+    fireEvent.keyDown(window, { key: "Escape" });
+    expect(screen.queryByRole("dialog")).toBeNull();
+  });
+  it("marks the order delivered after confirming", async () => {
+    const spy = mockApi({ deliveriesBody: deliveries.map((d) => ({ ...d, status: d.status === "processing" ? "in-transit" : d.status })) });
+    renderPage();
+    fireEvent.click((await screen.findAllByText("Mark delivered"))[0]);
+    fireEvent.click(within(screen.getByRole("dialog")).getByText("Mark delivered"));
+    await waitFor(() => expect(screen.getAllByText("Delivered", { selector: ".tag" }).length).toBe(3));
+    const call = spy.mock.calls.find(([, o]) => o?.method === "PATCH");
+    expect(JSON.parse(call[1].body)).toEqual({ status: "delivered" });
+  });
+  it("shows the API error in red and keeps the old status", async () => {
+    mockApi({ patch: { status: 400, body: { detail: "Transition is not possible" } } });
+    renderPage();
+    fireEvent.click((await screen.findAllByText("Mark in transit"))[0]);
+    const alert = await screen.findByRole("alert");
+    expect(alert.textContent).toContain("Order #5");
+    expect(alert.textContent).toContain("already has a different status");
+    expect(alert.className).toContain("delivery-error");
+    expect(screen.getAllByText("Processing", { selector: ".tag" }).length).toBe(2);
+  });
+  it("shows a general message for server errors", async () => {
+    mockApi({ patch: { status: 500, body: {} } });
+    renderPage();
+    fireEvent.click((await screen.findAllByText("Mark in transit"))[0]);
+    expect((await screen.findByRole("alert")).textContent).toContain("Couldn't update the order status");
   });
 });

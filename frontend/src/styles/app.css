@@ -339,3 +339,10 @@ a.cart-line-name:hover { text-decoration: underline; text-underline-offset: 4px;
 /* ---- Delivery status actions ---- */
 .sr-only { position: absolute; width: 1px; height: 1px; overflow: hidden; clip: rect(0 0 0 0); white-space: nowrap; }
 .delivery-action { white-space: nowrap; }
+.delivery-error { color: var(--danger); border: 1px solid var(--danger); background: var(--card); padding: var(--space-3) var(--space-4); margin: 0 0 var(--space-4); }
+
+/* ---- Confirm dialog ---- */
+.dialog-backdrop { position: fixed; inset: 0; background: rgba(42, 27, 23, .35); display: grid; place-items: center; z-index: 50; padding: var(--space-4); }
+.dialog { max-width: 440px; width: 100%; padding: var(--space-6); display: flex; flex-direction: column; gap: var(--space-3); }
+.dialog-title { font-size: 24px; }
+.dialog-buttons { display: flex; justify-content: flex-end; gap: var(--space-3); margin-top: var(--space-3); }

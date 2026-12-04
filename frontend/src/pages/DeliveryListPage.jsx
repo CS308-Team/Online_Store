@@ -2,6 +2,7 @@ import { useEffect, useState } from "react";
 import { getDeliveries, updateOrderStatus } from "../api/orders";
 import { listProducts } from "../api/products";
 import { useAuth } from "../auth/useAuth";
+import ConfirmDialog from "../components/ConfirmDialog";
 import ErrorState from "../components/ErrorState";
 import VinylLoader from "../components/VinylLoader";
 import { formatPrice } from "../utils/format";
@@ -11,11 +12,20 @@ const STATUS_LABEL = { processing: "Processing", "in-transit": "In transit", del
 const NEXT_STATUS = { processing: "in-transit", "in-transit": "delivered" };
 const ACTION_LABEL = { "in-transit": "Mark in transit", delivered: "Mark delivered" };
 
+const statusErrorMessage = (err) => {
+  if (err.status === 0) return err.message;
+  if (err.status === 400) return "This order already has a different status. Refresh the page to see the latest list.";
+  if (err.status === 404) return "This order no longer exists.";
+  return "Couldn't update the order status. Please try again.";
+};
+
 export default function DeliveryListPage() {
   const { auth } = useAuth();
   const [state, setState] = useState({ loading: true, deliveries: [], names: {}, error: null });
   const [reload, setReload] = useState(0); // SHOP-194: "Try again"
   const [busyOrder, setBusyOrder] = useState(null);
+  const [confirming, setConfirming] = useState(null); // order waiting for "delivered" confirmation
+  const [actionError, setActionError] = useState(null);
 
   useEffect(() => {
     let active = true;
@@ -33,16 +43,23 @@ export default function DeliveryListPage() {
   // the status belongs to the order, so every row of that order changes together
   const changeStatus = async (orderId, status) => {
     setBusyOrder(orderId);
+    setActionError(null);
     try {
       await updateOrderStatus(orderId, status, auth.token);
       setState((st) => ({
         ...st,
         deliveries: st.deliveries.map((d) => (d.order_id === orderId ? { ...d, status } : d)),
       }));
+    } catch (err) {
+      setActionError({ orderId, message: statusErrorMessage(err) });
     } finally {
       setBusyOrder(null);
     }
   };
+
+  // marking delivered can't be undone, so it asks first
+  const onAction = (orderId, status) =>
+    status === "delivered" ? setConfirming(orderId) : changeStatus(orderId, status);
 
   if (state.loading) return <VinylLoader label="Loading deliveries…" />;
 
@@ -64,6 +81,10 @@ export default function DeliveryListPage() {
         <h1 className="page-title">Deliveries</h1>
         <span className="mono-xs" role="status">{open} to deliver · {deliveries.length} total</span>
       </div>
+
+      {actionError && (
+        <p className="delivery-error" role="alert">Order #{actionError.orderId}: {actionError.message}</p>
+      )}
 
       {deliveries.length === 0 ? (
         <div className="card empty-state">
@@ -95,7 +116,7 @@ export default function DeliveryListPage() {
                     {NEXT_STATUS[d.status] && (
                       <button type="button" className="btn btn-sm btn-ghost delivery-action"
                         disabled={busyOrder === d.order_id}
-                        onClick={() => changeStatus(d.order_id, NEXT_STATUS[d.status])}>
+                        onClick={() => onAction(d.order_id, NEXT_STATUS[d.status])}>
                         {busyOrder === d.order_id ? "Saving…" : ACTION_LABEL[NEXT_STATUS[d.status]]}
                       </button>
                     )}
@@ -105,6 +126,16 @@ export default function DeliveryListPage() {
             </tbody>
           </table>
         </div>
+      )}
+
+      {confirming !== null && (
+        <ConfirmDialog
+          title={`Mark order #${confirming} as delivered?`}
+          message="The customer will see this order as delivered. This can't be undone."
+          confirmLabel="Mark delivered"
+          onCancel={() => setConfirming(null)}
+          onConfirm={() => { const id = confirming; setConfirming(null); changeStatus(id, "delivered"); }}
+        />
       )}
     </section>
   );
