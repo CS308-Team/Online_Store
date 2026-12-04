@@ -88,6 +88,10 @@ class ProductRequest(BaseModel):
     category_id: int
     cost: Decimal | None = Field(default=None, ge=0, max_digits=10, decimal_places=2)  # SHOP-227: None = 50% of price
 
+# SHOP-231: categories.name is VARCHAR(100) UNIQUE
+class CategoryRequest(BaseModel):
+    name: str = Field(min_length=1, max_length=100)
+
 NEXT_STATUS = {"processing":"in-transit", "in-transit":"delivered"}
 
 def get_connection():
@@ -869,6 +873,76 @@ def deactivate_product(product_id: int, current_user: dict = Depends(require_rol
             if cursor.fetchone() is None:
                 raise HTTPException(status_code=404, detail="Product not found")
             cursor.execute("UPDATE products SET is_active = FALSE WHERE id = %s", (product_id,))
+            connection.commit()
+    finally:
+        connection.close()
+    return Response(status_code=204)
+
+
+def category_name(cursor, data: CategoryRequest, category_id: int = 0) -> str:
+    """SHOP-231: trimmed name, 422 if blank, 409 if another category already has it (case ignored)."""
+    name = data.name.strip()
+    if not name:
+        raise HTTPException(status_code=422, detail=[{
+            "type": "value_error", "loc": ["body", "name"], "msg": "Category name is required", "input": data.name,
+        }])
+    cursor.execute("SELECT id FROM categories WHERE name = %s AND id <> %s", (name, category_id))
+    if cursor.fetchone() is not None:
+        raise HTTPException(status_code=409, detail="There is already a category with this name")
+    return name
+
+
+# SHOP-231 (story SHOP-161): product manager adds a category.
+@app.post("/categories", status_code=201)
+def create_category(data: CategoryRequest, current_user: dict = Depends(require_role(PRODUCT_MANAGER))):
+    connection = get_connection()
+    try:
+        with connection.cursor() as cursor:
+            name = category_name(cursor, data)
+            cursor.execute("INSERT INTO categories (name) VALUES (%s)", (name,))
+            category_id = cursor.lastrowid
+            connection.commit()
+    finally:
+        connection.close()
+    return {"id": category_id, "name": name}
+
+
+# SHOP-231 (story SHOP-161): product manager renames a category.
+@app.patch("/categories/{category_id:int}")
+def rename_category(category_id: int, data: CategoryRequest,
+                    current_user: dict = Depends(require_role(PRODUCT_MANAGER))):
+    connection = get_connection()
+    try:
+        with connection.cursor() as cursor:
+            cursor.execute("SELECT id FROM categories WHERE id = %s FOR UPDATE", (category_id,))
+            if cursor.fetchone() is None:
+                raise HTTPException(status_code=404, detail="Category not found")
+            name = category_name(cursor, data, category_id)
+            cursor.execute("UPDATE categories SET name = %s WHERE id = %s", (name, category_id))
+            connection.commit()
+    finally:
+        connection.close()
+    return {"id": category_id, "name": name}
+
+
+# SHOP-231, SHOP-232 (story SHOP-161): product manager deletes a category that has no products.
+# Deactivated products still belong to their category, so they block the delete too.
+@app.delete("/categories/{category_id:int}", status_code=204)
+def delete_category(category_id: int, current_user: dict = Depends(require_role(PRODUCT_MANAGER))):
+    connection = get_connection()
+    try:
+        with connection.cursor() as cursor:
+            cursor.execute("SELECT id FROM categories WHERE id = %s FOR UPDATE", (category_id,))
+            if cursor.fetchone() is None:
+                raise HTTPException(status_code=404, detail="Category not found")
+            cursor.execute("SELECT COUNT(*) AS product_count FROM products WHERE category_id = %s", (category_id,))
+            if cursor.fetchone()["product_count"] > 0:
+                raise HTTPException(
+                    status_code=409,
+                    detail="This category still has products, so it cannot be deleted. "
+                           "Move its products to another category first.",
+                )
+            cursor.execute("DELETE FROM categories WHERE id = %s", (category_id,))
             connection.commit()
     finally:
         connection.close()
