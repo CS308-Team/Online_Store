@@ -6,10 +6,13 @@ import { useAuth } from "../auth/useAuth";
 import ErrorState from "../components/ErrorState";
 import FormField from "../components/FormField";
 import VinylLoader from "../components/VinylLoader";
-import { EMPTY_PRODUCT, fromProduct, productSaveErrorMessage, toProductPayload } from "../utils/productForm";
+import {
+  EMPTY_PRODUCT, PRODUCT_FIELDS, fromProduct, mapProductServerErrors, productSaveErrorMessage, toProductPayload, validateProduct,
+} from "../utils/productForm";
 
 // SHOP-176 (story SHOP-160): The same form adds a product (/product-manager/products/new)
 // and edits one (/product-manager/products/:id/edit). Requirement 9 fields plus cost.
+// SHOP-177: fields are checked before sending, and API validation errors appear next to them.
 export default function ProductFormPage() {
   const { id } = useParams();
   const editing = id !== undefined;
@@ -21,6 +24,8 @@ export default function ProductFormPage() {
   const [load, setLoad] = useState({ loading: true, error: null });
   const [reload, setReload] = useState(0);
   const [formError, setFormError] = useState("");
+  const [errors, setErrors] = useState({});
+  const [touched, setTouched] = useState({});
   const [saving, setSaving] = useState(false);
 
   useEffect(() => {
@@ -44,12 +49,32 @@ export default function ProductFormPage() {
     return <ErrorState message={message} onRetry={() => { setLoad({ loading: true, error: null }); setReload((n) => n + 1); }} />;
   }
 
-  const update = (field) => (e) => setValues((v) => ({ ...v, [field]: e.target.value }));
+  // A field is checked when the manager leaves it, then again while it is fixed
+  const update = (field) => (e) => {
+    const next = { ...values, [field]: e.target.value };
+    setValues(next);
+    if (touched[field] || errors[field]) {
+      setErrors((prev) => ({ ...prev, [field]: touched[field] ? validateProduct(next)[field] ?? "" : "" }));
+    }
+  };
+  const blur = (field) => () => {
+    setTouched((prev) => ({ ...prev, [field]: true }));
+    setErrors((prev) => ({ ...prev, [field]: validateProduct(values)[field] ?? "" }));
+  };
 
   const submit = async (e) => {
     e.preventDefault();
     if (saving) return;
     setFormError("");
+    const found = validateProduct(values);
+    setErrors(found);
+    setTouched(Object.fromEntries(PRODUCT_FIELDS.map((f) => [f, true])));
+    const firstInvalid = PRODUCT_FIELDS.find((f) => found[f]);
+    if (firstInvalid) {
+      setFormError("Some fields need attention.");
+      document.getElementById(firstInvalid)?.focus();
+      return;
+    }
     setSaving(true);
     try {
       const body = toProductPayload(values);
@@ -60,10 +85,17 @@ export default function ProductFormPage() {
     } catch (err) {
       setSaving(false);
       setFormError(productSaveErrorMessage(err, editing));
+      const fieldErrors = err.status === 422 ? mapProductServerErrors(err.detail)
+        : err.status === 409 ? { serialNumber: "Another product already uses this serial number." } : {};
+      setErrors((prev) => ({ ...prev, ...fieldErrors }));
+      const first = PRODUCT_FIELDS.find((f) => fieldErrors[f]);
+      if (first) document.getElementById(first)?.focus();
     }
   };
 
-  const field = (name) => ({ id: name, value: values[name], onChange: update(name), disabled: saving });
+  const field = (name) => ({
+    id: name, value: values[name], onChange: update(name), onBlur: blur(name), error: errors[name], disabled: saving,
+  });
 
   return (
     <section className="page">

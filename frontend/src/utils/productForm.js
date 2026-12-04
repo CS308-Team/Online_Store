@@ -57,3 +57,54 @@ export function productSaveErrorMessage(err, editing) {
   if (err?.status === 401 || err?.status === 403) return "You are not allowed to change products. Please log in again.";
   return "Couldn't save the product. Please try again.";
 }
+
+// SHOP-177: Checks the product form before it is sent. Lengths follow the
+// products table (database/01_schema.sql). Returns { field: message }.
+const LIMITS = { name: 200, model: 100, serialNumber: 100, warrantyStatus: 100, distributor: 200 };
+const LABELS = {
+  name: "name", model: "model", serialNumber: "serial number", description: "description",
+  warrantyStatus: "warranty status", distributor: "distributor",
+};
+
+export function validateProduct(values) {
+  const errors = {};
+  for (const field of ["name", "model", "serialNumber", "description", "warrantyStatus", "distributor"]) {
+    const value = values[field].trim();
+    if (!value) errors[field] = `Enter the ${LABELS[field]}.`;
+    else if (LIMITS[field] && value.length > LIMITS[field]) errors[field] = `Can be at most ${LIMITS[field]} characters.`;
+  }
+
+  if (!values.categoryId) errors.categoryId = "Choose a category.";
+
+  const price = values.price.trim();
+  if (!price) errors.price = "Enter the price.";
+  else if (!/^\d+(\.\d{1,2})?$/.test(price)) errors.price = "Enter a price like 249.99.";
+  else if (Number(price) <= 0) errors.price = "Price must be more than 0.";
+
+  const stock = values.stock.trim();
+  if (!stock) errors.stock = "Enter the stock.";
+  else if (!/^\d+$/.test(stock)) errors.stock = "Stock must be a whole number, 0 or more.";
+
+  const cost = values.cost.trim();
+  if (cost && !/^\d+(\.\d{1,2})?$/.test(cost)) errors.cost = "Enter a cost like 125.50, or leave it empty.";
+
+  return errors;
+}
+
+// SHOP-177: Field names in FastAPI's 422 answer → form fields. The server's own
+// message is shown next to the field.
+const SERVER_FIELDS = {
+  name: "name", model: "model", serial_number: "serialNumber", description: "description",
+  quantity_in_stock: "stock", price: "price", warranty_status: "warrantyStatus",
+  distributor: "distributor", category_id: "categoryId", cost: "cost",
+};
+
+export function mapProductServerErrors(detail) {
+  const errors = {};
+  if (!Array.isArray(detail)) return errors;
+  for (const item of detail) {
+    const field = SERVER_FIELDS[item?.loc?.[item.loc.length - 1]];
+    if (field && !errors[field]) errors[field] = item.msg ? String(item.msg) : "The server did not accept this value.";
+  }
+  return errors;
+}
