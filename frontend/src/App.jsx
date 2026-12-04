@@ -17,6 +17,7 @@ import OrderHistoryPage from "./pages/OrderHistoryPage";
 import PendingReviewsPage from "./pages/PendingReviewsPage";
 import ProfilePage from "./pages/ProfilePage";
 import ProductDetailPage from "./pages/ProductDetailPage";
+import ProductFormPage from "./pages/ProductFormPage";
 import ProductStockPage from "./pages/ProductStockPage";
 import RegisterPage from "./pages/RegisterPage";
 import RoleHomePage from "./pages/RoleHomePage";
@@ -52,6 +53,8 @@ export default function App() {
                 description="Stock, the delivery list and review approvals will appear here." />} />
               <Route path="/product-manager/deliveries" element={<DeliveryListPage />} />
               <Route path="/product-manager/products" element={<ProductStockPage />} />
+              <Route path="/product-manager/products/new" element={<ProductFormPage />} />
+              <Route path="/product-manager/products/:id/edit" element={<ProductFormPage />} />
               <Route path="/product-manager/invoices" element={<InvoiceListPage />} />
               <Route path="/product-manager/categories" element={<CategoryManagerPage />} />
               <Route path="/product-manager/reviews" element={<PendingReviewsPage />} />

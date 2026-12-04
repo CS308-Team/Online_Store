@@ -1,4 +1,5 @@
 import { useEffect, useMemo, useState } from "react";
+import { Link, useLocation } from "react-router-dom";
 import { listProducts, updateStock } from "../api/products";
 import { useAuth } from "../auth/useAuth";
 import ErrorState from "../components/ErrorState";
@@ -18,6 +19,8 @@ export default function ProductStockPage() {
   const [state, setState] = useState({ loading: true, products: [], error: null });
   const [reload, setReload] = useState(0);
   const [query, setQuery] = useState("");
+  // SHOP-176: "… was added / saved" after the product form
+  const notice = useLocation().state?.productNotice;
 
   useEffect(() => {
     let active = true;
@@ -69,6 +72,11 @@ export default function ProductStockPage() {
 
       <p className="muted stock-legend">Products with {LOW_STOCK} or fewer left are marked as low stock.</p>
 
+      <div className="product-toolbar">
+        <Link to="/product-manager/products/new" className="btn btn-sm">Add product</Link>
+      </div>
+      {notice && <p className="form-notice" role="status">{notice}</p>}
+
       {products.length > 0 && (
         <div className="product-search">
           <label htmlFor="product-search" className="visually-hidden">Search products by name</label>
@@ -93,7 +101,7 @@ export default function ProductStockPage() {
         <div className="table-scroll">
           <table className="table stock-table">
             <thead>
-              <tr><th>ID</th><th>Product</th><th>Category</th><th>Price</th><th>Stock</th><th>Level</th><th>Status</th></tr>
+              <tr><th>ID</th><th>Product</th><th>Category</th><th>Price</th><th>Stock</th><th>Level</th><th>Status</th><th><span className="visually-hidden">Actions</span></th></tr>
             </thead>
             <tbody>
               {shown.map((p) => {
@@ -114,6 +122,9 @@ export default function ProductStockPage() {
                         : <span className="mono-xs">In stock</span>}
                     </td>
                     <td>{active ? <span className="mono-xs text-ok">Active</span> : <span className="tag">Inactive</span>}</td>
+                    <td className="product-actions">
+                      <Link to={`/product-manager/products/${p.id}/edit`} className="btn btn-sm btn-ghost" aria-label={`Edit ${p.name}`}>Edit</Link>
+                    </td>
                   </tr>
                 );
               })}

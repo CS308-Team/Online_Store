@@ -388,3 +388,15 @@ a.cart-line-name:hover { text-decoration: underline; text-underline-offset: 4px;
 .invoice-pdf { white-space: nowrap; }
 .invoice-pdf .btn + .btn { margin-left: var(--space-2); }
 .invoice-pdf .field-error { display: block; white-space: normal; margin-top: var(--space-2); max-width: 260px; }
+
+/* SHOP-176: product form */
+.product-toolbar { display: flex; justify-content: flex-end; margin-bottom: var(--space-4); }
+.product-actions { white-space: nowrap; text-align: right; }
+.product-form { max-width: 760px; display: flex; flex-direction: column; gap: var(--space-5); }
+.product-form .form-alert { margin: 0; }
+.product-form-section { margin: 0; padding: var(--space-5) var(--space-5) var(--space-2); min-width: 0; }
+.product-form-section legend { padding: 0 var(--space-2); margin-left: calc(-1 * var(--space-2)); }
+.product-form-row { display: grid; grid-template-columns: 1fr 1fr; gap: var(--space-4); }
+.product-form .textarea.invalid, .product-form .select.invalid { border-color: var(--danger); }
+.product-form-actions { display: flex; gap: var(--space-3); }
+@media (max-width: 600px) { .product-form-row { grid-template-columns: 1fr; } }

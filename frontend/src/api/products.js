@@ -27,6 +27,18 @@ export async function searchProducts(query, sort) {
   );
 }
 
+// SHOP-176: Product manager creates and edits products (backend SHOP-229).
+// Body: { name, model, serial_number, description, quantity_in_stock, price,
+//         warranty_status, distributor, category_id, cost }
+// cost is null when left empty: the backend then uses 50% of the price (SHOP-227).
+//   POST /products       → 201 product · 409 serial number already used · 422 invalid field
+//   PUT  /products/{id}  → product · 404 gone · 409 · 422
+export const createProduct = (product, token) =>
+  apiRequest("/products", { method: "POST", body: product, token });
+
+export const updateProduct = (id, product, token) =>
+  apiRequest(`/products/${encodeURIComponent(id)}`, { method: "PUT", body: product, token });
+
 // GET /products/{id} → product · 404 not found (SHOP-100)
 export function getProduct(id) {
   return apiRequest(`/products/${encodeURIComponent(id)}`);

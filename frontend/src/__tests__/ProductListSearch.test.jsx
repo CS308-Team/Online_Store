@@ -49,7 +49,7 @@ describe("Product list for the product manager (SHOP-175)", () => {
     renderPage();
     await screen.findByText("Rega Planar 1");
     expect(screen.getAllByRole("columnheader").map((th) => th.textContent))
-      .toEqual(["ID", "Product", "Category", "Price", "Stock", "Level", "Status"]);
+      .toEqual(["ID", "Product", "Category", "Price", "Stock", "Level", "Status", "Actions"]);
     const row = rowOf("Rega Planar 1");
     expect(row.textContent).toContain("P1");
     expect(row.textContent).toContain("Turntables");
