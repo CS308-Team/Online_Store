@@ -55,6 +55,38 @@ src/
 
 Tests: `__tests__/CartMerge.test.jsx`, `__tests__/CheckoutRedirect.test.jsx`, `__tests__/CheckoutPage.test.jsx`, `__tests__/CheckoutValidation.test.jsx`.
 
+## Sprint 3 — home page and product manager panel (Egemen)
+
+| Jira | Task | Files |
+|---|---|---|
+| SHOP-190 | Home page: turntable hero, category strip, "On the shelf this week" | `pages/HomePage.jsx`, `components/HeroTurntable.jsx`, `styles/home.css` |
+| SHOP-191 | Category strip from `GET /categories` | `pages/HomePage.jsx` |
+| SHOP-192 | Shelf with the 8 newest products from `GET /products` | `pages/HomePage.jsx`, `api/products.js` |
+| SHOP-173 | Invoice list for the product manager | `pages/InvoiceListPage.jsx`, `api/invoices.js` |
+| SHOP-174 | Open and download invoice PDFs | `utils/invoicePdf.js`, `api/invoices.js` |
+| SHOP-175 | Product list with active state and search by name | `pages/ProductStockPage.jsx`, `utils/productStatus.js` |
+| SHOP-176 | Product create/edit form with requirement 9 fields and cost | `pages/ProductFormPage.jsx`, `utils/productForm.js` |
+| SHOP-177 | Client-side validation for the product form | `utils/productForm.js` |
+| SHOP-178 | Deactivate a product with confirmation | `pages/ProductStockPage.jsx`, `api/products.js` |
+| SHOP-179 | Category management | `pages/CategoryManagerPage.jsx`, `api/categories.js`, `utils/categories.js` |
+
+Pages that call an endpoint the backend does not have yet show "… is not available yet" (`utils/apiErrors.js`).
+
+### Endpoints the Sprint 3 pages expect
+
+| Page | Request | Answer | Backend |
+|---|---|---|---|
+| Invoices | `GET /invoices` | `[{ order_id, customer_name, created_at, total_price }]` | SHOP-225 (in `anil-backend`) |
+| Invoice PDF | `GET /orders/{id}/invoice/pdf` | `application/pdf` | SHOP-226 (in `anil-backend`) |
+| Product list | `GET /products?include_inactive=true` | products with `is_active`; a missing `is_active` counts as active | SHOP-228 |
+| Add product | `POST /products` with `{ name, model, serial_number, description, quantity_in_stock, price, warranty_status, distributor, category_id, cost }` | 201 product · 409 serial number used · 422 | SHOP-229 |
+| Edit product | `PUT /products/{id}` with the same body | product · 404 · 409 · 422 | SHOP-229 |
+| Cost | `cost: null` when the field is left empty | backend sets 50% of the price | SHOP-227 |
+| Deactivate | `DELETE /products/{id}` (soft delete: `is_active = false`) | 204 or product · 404 | SHOP-230 |
+| Categories | `POST /categories`, `PATCH /categories/{id}` with `{ name }`; `DELETE /categories/{id}` | 409 when the name is used, or when deleting a category that still has products | SHOP-231, SHOP-232 |
+| Home shelf | `GET /products?sort=newest&limit=8` | until this sort exists (400) the frontend loads all products and picks the 8 highest ids | SHOP-244 |
+| Home hero | links to `/category/Vinyl` and `/category/Turntables` | needs the five store categories in the seed | SHOP-243 |
+
 ## Notes for the backend
 
 - **Search:** sends `GET /products?search=...` (backend SHOP-147). Results are also filtered on the client by name and description. This does no harm once the backend supports the parameter and can then be removed from `api/products.js`.
