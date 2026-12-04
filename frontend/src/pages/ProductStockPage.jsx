@@ -1,12 +1,13 @@
 import { useEffect, useMemo, useState } from "react";
 import { Link, useLocation } from "react-router-dom";
-import { listProducts, updateStock } from "../api/products";
+import { deactivateProduct, listProducts, updateStock } from "../api/products";
 import { useAuth } from "../auth/useAuth";
+import ConfirmDialog from "../components/ConfirmDialog";
 import ErrorState from "../components/ErrorState";
 import StockCell from "../components/StockCell";
 import VinylLoader from "../components/VinylLoader";
 import { formatPrice } from "../utils/format";
-import { isActive } from "../utils/productStatus";
+import { deactivateErrorMessage, isActive } from "../utils/productStatus";
 import { LOW_STOCK, stockLevel } from "../utils/stock";
 
 const LEVEL_TAG = {
@@ -20,7 +21,10 @@ export default function ProductStockPage() {
   const [reload, setReload] = useState(0);
   const [query, setQuery] = useState("");
   // SHOP-176: "… was added / saved" after the product form
-  const notice = useLocation().state?.productNotice;
+  const formNotice = useLocation().state?.productNotice;
+  // SHOP-178: the product waiting for confirmation, and the result of the last deactivation
+  const [toDeactivate, setToDeactivate] = useState(null);
+  const [result, setResult] = useState(null);
 
   useEffect(() => {
     let active = true;
@@ -45,6 +49,18 @@ export default function ProductStockPage() {
     () => (needle ? state.products.filter((p) => String(p.name ?? "").toLowerCase().includes(needle)) : state.products),
     [state.products, needle]
   );
+
+  const confirmDeactivate = async () => {
+    const product = toDeactivate;
+    setToDeactivate(null);
+    try {
+      await deactivateProduct(product.id, auth.token);
+      setState((st) => ({ ...st, products: st.products.map((p) => (p.id === product.id ? { ...p, is_active: false } : p)) }));
+      setResult({ kind: "ok", text: `“${product.name}” was deactivated. It no longer appears in the catalog.` });
+    } catch (err) {
+      setResult({ kind: "error", text: deactivateErrorMessage(err) });
+    }
+  };
 
   if (state.loading) return <VinylLoader label="Loading products…" />;
 
@@ -75,7 +91,9 @@ export default function ProductStockPage() {
       <div className="product-toolbar">
         <Link to="/product-manager/products/new" className="btn btn-sm">Add product</Link>
       </div>
-      {notice && <p className="form-notice" role="status">{notice}</p>}
+      {result
+        ? <p className={result.kind === "ok" ? "form-notice" : "form-alert"} role={result.kind === "ok" ? "status" : "alert"}>{result.text}</p>
+        : formNotice && <p className="form-notice" role="status">{formNotice}</p>}
 
       {products.length > 0 && (
         <div className="product-search">
@@ -124,6 +142,12 @@ export default function ProductStockPage() {
                     <td>{active ? <span className="mono-xs text-ok">Active</span> : <span className="tag">Inactive</span>}</td>
                     <td className="product-actions">
                       <Link to={`/product-manager/products/${p.id}/edit`} className="btn btn-sm btn-ghost" aria-label={`Edit ${p.name}`}>Edit</Link>
+                      {active && (
+                        <button type="button" className="btn btn-sm btn-ghost" aria-label={`Deactivate ${p.name}`}
+                                onClick={() => { setResult(null); setToDeactivate(p); }}>
+                          Deactivate
+                        </button>
+                      )}
                     </td>
                   </tr>
                 );
@@ -131,6 +155,16 @@ export default function ProductStockPage() {
             </tbody>
           </table>
         </div>
+      )}
+
+      {toDeactivate && (
+        <ConfirmDialog
+          title={`Deactivate “${toDeactivate.name}”?`}
+          message="It disappears from the catalog and search, but stays in past orders and invoices. It is not deleted."
+          confirmLabel="Deactivate"
+          onConfirm={confirmDeactivate}
+          onCancel={() => setToDeactivate(null)}
+        />
       )}
     </section>
   );

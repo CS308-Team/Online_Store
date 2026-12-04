@@ -39,6 +39,12 @@ export const createProduct = (product, token) =>
 export const updateProduct = (id, product, token) =>
   apiRequest(`/products/${encodeURIComponent(id)}`, { method: "PUT", body: product, token });
 
+// SHOP-178: DELETE /products/{id} deactivates the product (backend SHOP-230). It is a
+// soft delete: the row stays with is_active = false, so orders and invoices keep it.
+// → 204 or the product · 404 gone
+export const deactivateProduct = (id, token) =>
+  apiRequest(`/products/${encodeURIComponent(id)}`, { method: "DELETE", token });
+
 // GET /products/{id} → product · 404 not found (SHOP-100)
 export function getProduct(id) {
   return apiRequest(`/products/${encodeURIComponent(id)}`);
