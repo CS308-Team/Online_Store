@@ -335,3 +335,7 @@ a.cart-line-name:hover { text-decoration: underline; text-underline-offset: 4px;
   .manager-link { white-space: nowrap; }
   .manager-link.active { box-shadow: inset 0 -3px 0 var(--lime); }
 }
+
+/* ---- Delivery status actions ---- */
+.sr-only { position: absolute; width: 1px; height: 1px; overflow: hidden; clip: rect(0 0 0 0); white-space: nowrap; }
+.delivery-action { white-space: nowrap; }

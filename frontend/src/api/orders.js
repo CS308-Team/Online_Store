@@ -25,3 +25,8 @@ export const getInvoice = (orderId, token) =>
 // status (SHOP-156): "processing" | "in-transit" | "delivered".
 // Same field names as the invoice above, so one order shape serves both pages.
 export const getMyOrders = (token) => apiRequest("/orders", { token });
+
+// PATCH /orders/{id}/status (product manager only). Only the next step is allowed:
+// processing → in-transit → delivered. Anything else answers 400.
+export const updateOrderStatus = (orderId, status, token) =>
+  apiRequest(`/orders/${encodeURIComponent(orderId)}/status`, { method: "PATCH", body: { status }, token });

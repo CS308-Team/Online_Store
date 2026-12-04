@@ -1,5 +1,5 @@
 import { useEffect, useState } from "react";
-import { getDeliveries } from "../api/orders";
+import { getDeliveries, updateOrderStatus } from "../api/orders";
 import { listProducts } from "../api/products";
 import { useAuth } from "../auth/useAuth";
 import ErrorState from "../components/ErrorState";
@@ -7,11 +7,15 @@ import VinylLoader from "../components/VinylLoader";
 import { formatPrice } from "../utils/format";
 
 const STATUS_LABEL = { processing: "Processing", "in-transit": "In transit", delivered: "Delivered" };
+// each status can only move one step forward
+const NEXT_STATUS = { processing: "in-transit", "in-transit": "delivered" };
+const ACTION_LABEL = { "in-transit": "Mark in transit", delivered: "Mark delivered" };
 
 export default function DeliveryListPage() {
   const { auth } = useAuth();
   const [state, setState] = useState({ loading: true, deliveries: [], names: {}, error: null });
   const [reload, setReload] = useState(0); // SHOP-194: "Try again"
+  const [busyOrder, setBusyOrder] = useState(null);
 
   useEffect(() => {
     let active = true;
@@ -25,6 +29,20 @@ export default function DeliveryListPage() {
       .catch((error) => active && setState({ loading: false, deliveries: [], names: {}, error }));
     return () => { active = false; };
   }, [auth.token, reload]);
+
+  // the status belongs to the order, so every row of that order changes together
+  const changeStatus = async (orderId, status) => {
+    setBusyOrder(orderId);
+    try {
+      await updateOrderStatus(orderId, status, auth.token);
+      setState((st) => ({
+        ...st,
+        deliveries: st.deliveries.map((d) => (d.order_id === orderId ? { ...d, status } : d)),
+      }));
+    } finally {
+      setBusyOrder(null);
+    }
+  };
 
   if (state.loading) return <VinylLoader label="Loading deliveries…" />;
 
@@ -59,13 +77,13 @@ export default function DeliveryListPage() {
             <thead>
               <tr>
                 <th>Delivery</th><th>Customer</th><th>Product</th><th>Qty</th>
-                <th>Total</th><th>Address</th><th>Status</th><th>Completed</th>
+                <th>Total</th><th>Address</th><th>Status</th><th>Completed</th><th><span className="sr-only">Action</span></th>
               </tr>
             </thead>
             <tbody>
               {deliveries.map((d) => (
                 <tr key={d.id}>
-                  <td className="mono-xs">#{d.id}</td>
+                  <td className="mono-xs">#{d.id}<div>Order #{d.order_id}</div></td>
                   <td className="mono-xs">#{d.customer_id}</td>
                   <td>{names[d.product_id] ?? `Product #${d.product_id}`}<div className="mono-xs">ID {d.product_id}</div></td>
                   <td>{d.quantity}</td>
@@ -73,6 +91,15 @@ export default function DeliveryListPage() {
                   <td className="delivery-address">{d.delivery_address}</td>
                   <td><span className={"tag" + (d.status === "delivered" ? " tag-accent" : "")}>{STATUS_LABEL[d.status] ?? d.status}</span></td>
                   <td>{d.status === "delivered" ? "Yes" : "No"}</td>
+                  <td>
+                    {NEXT_STATUS[d.status] && (
+                      <button type="button" className="btn btn-sm btn-ghost delivery-action"
+                        disabled={busyOrder === d.order_id}
+                        onClick={() => changeStatus(d.order_id, NEXT_STATUS[d.status])}>
+                        {busyOrder === d.order_id ? "Saving…" : ACTION_LABEL[NEXT_STATUS[d.status]]}
+                      </button>
+                    )}
+                  </td>
                 </tr>
               ))}
             </tbody>
