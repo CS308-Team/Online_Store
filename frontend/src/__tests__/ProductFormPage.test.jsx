@@ -115,6 +115,14 @@ describe("ProductFormPage", () => {
     expect(bodyOf(fetchMock, "PUT")).toMatchObject({ price: 11900, serial_number: "RG-001", cost: 6250 });
   });
 
+  it("loads the product with the manager's token so the saved cost is kept", async () => {
+    const fetchMock = mockApi();
+    renderAt("/product-manager/products/5/edit");
+    await waitFor(() => expect(screen.getByLabelText("Cost (₺)").value).toBe("6250.00"));
+    const [, options] = fetchMock.mock.calls.find(([url]) => String(url).endsWith("/products/5"));
+    expect(options.headers.Authorization).toBe("Bearer t0k");
+  });
+
   it("stays on the form and explains when saving is not possible yet", async () => {
     mockApi({ "POST /products": json(405, { detail: "Method Not Allowed" }) });
     renderAt("/product-manager/products/new");

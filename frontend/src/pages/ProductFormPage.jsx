@@ -30,7 +30,7 @@ export default function ProductFormPage() {
 
   useEffect(() => {
     let active = true;
-    Promise.all([listCategories(), editing ? getProduct(id) : Promise.resolve(null)])
+    Promise.all([listCategories(), editing ? getProduct(id, auth.token) : Promise.resolve(null)])
       .then(([cats, product]) => {
         if (!active) return;
         setCategories(Array.isArray(cats) ? cats : []);
@@ -39,7 +39,7 @@ export default function ProductFormPage() {
       })
       .catch((error) => active && setLoad({ loading: false, error }));
     return () => { active = false; };
-  }, [id, editing, reload]);
+  }, [id, editing, reload, auth.token]);
 
   if (load.loading) return <VinylLoader label={editing ? "Loading product…" : "Loading…"} />;
   if (load.error) {
