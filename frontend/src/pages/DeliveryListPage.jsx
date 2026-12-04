@@ -1,5 +1,6 @@
 import { useEffect, useState } from "react";
 import { getDeliveries } from "../api/orders";
+import { listProducts } from "../api/products";
 import { useAuth } from "../auth/useAuth";
 import ErrorState from "../components/ErrorState";
 import VinylLoader from "../components/VinylLoader";
@@ -9,14 +10,19 @@ const STATUS_LABEL = { processing: "Processing", "in-transit": "In transit", del
 
 export default function DeliveryListPage() {
   const { auth } = useAuth();
-  const [state, setState] = useState({ loading: true, deliveries: [], error: null });
+  const [state, setState] = useState({ loading: true, deliveries: [], names: {}, error: null });
   const [reload, setReload] = useState(0); // SHOP-194: "Try again"
 
   useEffect(() => {
     let active = true;
-    getDeliveries(auth.token)
-      .then((deliveries) => active && setState({ loading: false, deliveries, error: null }))
-      .catch((error) => active && setState({ loading: false, deliveries: [], error }));
+    // deliveries only carry product ids; names come from the product list (the page still works without them)
+    Promise.all([getDeliveries(auth.token), listProducts().catch(() => [])])
+      .then(([deliveries, products]) => {
+        if (!active) return;
+        const names = Object.fromEntries(products.map((p) => [p.id, p.name]));
+        setState({ loading: false, deliveries, names, error: null });
+      })
+      .catch((error) => active && setState({ loading: false, deliveries: [], names: {}, error }));
     return () => { active = false; };
   }, [auth.token, reload]);
 
@@ -31,7 +37,7 @@ export default function DeliveryListPage() {
     );
   }
 
-  const { deliveries } = state;
+  const { deliveries, names } = state;
   const open = deliveries.filter((d) => d.status !== "delivered").length;
 
   return (
@@ -61,7 +67,7 @@ export default function DeliveryListPage() {
                 <tr key={d.id}>
                   <td className="mono-xs">#{d.id}</td>
                   <td className="mono-xs">#{d.customer_id}</td>
-                  <td>{d.product_name ?? `#${d.product_id}`}<div className="mono-xs">ID {d.product_id}</div></td>
+                  <td>{names[d.product_id] ?? `Product #${d.product_id}`}<div className="mono-xs">ID {d.product_id}</div></td>
                   <td>{d.quantity}</td>
                   <td>{formatPrice(d.total_price)}</td>
                   <td className="delivery-address">{d.delivery_address}</td>

@@ -1,9 +1,15 @@
 import { apiRequest } from "./client";
 
 // GET /deliveries (product manager only). One row per ordered product:
-// { id, order_id, customer_id, product_id, product_name, quantity,
-//   total_price, delivery_address, status, created_at }
-export const getDeliveries = (token) => apiRequest("/deliveries", { token });
+// { id, order_id, user_id, product_id, quantity, total_price, address, completed, status }
+// The page uses customer_id and delivery_address, so the backend names are mapped here.
+const toDelivery = (d) => ({
+  ...d,
+  customer_id: d.customer_id ?? d.user_id,
+  delivery_address: d.delivery_address ?? d.address,
+});
+
+export const getDeliveries = async (token) => (await apiRequest("/deliveries", { token })).map(toDelivery);
 
 // GET /orders/{id}/invoice (only the customer who placed the order):
 // { order_id, created_at, status, total_price, card_last4, delivery_address,
