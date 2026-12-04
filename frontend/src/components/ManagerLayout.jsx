@@ -4,6 +4,7 @@ import { NavLink, Outlet } from "react-router-dom";
 const MANAGER_LINKS = [
   { to: "/product-manager", label: "Overview", end: true },
   { to: "/product-manager/deliveries", label: "Deliveries" },
+  { to: "/product-manager/products", label: "Products" },
   { to: "/product-manager/reviews", label: "Comments" },
 ];
 

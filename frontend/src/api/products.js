@@ -28,3 +28,8 @@ export async function searchProducts(query, sort) {
 export function getProduct(id) {
   return apiRequest(`/products/${encodeURIComponent(id)}`);
 }
+
+// PATCH /products/{id}/stock (product manager only) → { product_id, old_stock, new_stock }
+export function updateStock(productId, stock, token) {
+  return apiRequest(`/products/${encodeURIComponent(productId)}/stock`, { method: "PATCH", body: { stock }, token });
+}

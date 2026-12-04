@@ -30,6 +30,7 @@ describe("ManagerLayout", () => {
     expect(link("Overview").getAttribute("href")).toBe("/product-manager");
     expect(link("Deliveries").getAttribute("href")).toBe("/product-manager/deliveries");
     expect(link("Comments").getAttribute("href")).toBe("/product-manager/reviews");
+    expect(link("Products").getAttribute("href")).toBe("/product-manager/products");
   });
   it("marks only the current page as active", () => {
     renderAt("/product-manager/deliveries");

@@ -353,3 +353,8 @@ a.cart-line-name:hover { text-decoration: underline; text-underline-offset: 4px;
 .filter-chip:hover { color: var(--ink); background: var(--paper-2); }
 .filter-chip.active { background: var(--ink); border-color: var(--ink); color: var(--paper); }
 .filter-count { opacity: .7; margin-left: 4px; }
+
+/* ---- Product stock table ---- */
+.stock-cell { display: flex; flex-direction: column; gap: var(--space-1); }
+.stock-cell-row { display: flex; gap: var(--space-2); align-items: center; }
+.stock-input { width: 90px; padding: 8px 10px; }

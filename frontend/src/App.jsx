@@ -15,6 +15,7 @@ import OrderHistoryPage from "./pages/OrderHistoryPage";
 import PendingReviewsPage from "./pages/PendingReviewsPage";
 import ProfilePage from "./pages/ProfilePage";
 import ProductDetailPage from "./pages/ProductDetailPage";
+import ProductStockPage from "./pages/ProductStockPage";
 import RegisterPage from "./pages/RegisterPage";
 import RoleHomePage from "./pages/RoleHomePage";
 import SearchPage from "./pages/SearchPage";
@@ -48,6 +49,7 @@ export default function App() {
               <Route path="/product-manager" element={<RoleHomePage title="Product dashboard"
                 description="Stock, the delivery list and review approvals will appear here." />} />
               <Route path="/product-manager/deliveries" element={<DeliveryListPage />} />
+              <Route path="/product-manager/products" element={<ProductStockPage />} />
               <Route path="/product-manager/reviews" element={<PendingReviewsPage />} />
             </Route>
           </Route>
