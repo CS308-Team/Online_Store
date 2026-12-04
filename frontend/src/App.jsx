@@ -8,6 +8,7 @@ import CheckoutPage from "./pages/CheckoutPage";
 import DeliveryListPage from "./pages/DeliveryListPage";
 import ForbiddenPage from "./pages/ForbiddenPage";
 import HomePage from "./pages/HomePage";
+import InvoiceListPage from "./pages/InvoiceListPage";
 import InvoicePage from "./pages/InvoicePage";
 import LoginPage from "./pages/LoginPage";
 import NotFoundPage from "./pages/NotFoundPage";
@@ -50,6 +51,7 @@ export default function App() {
                 description="Stock, the delivery list and review approvals will appear here." />} />
               <Route path="/product-manager/deliveries" element={<DeliveryListPage />} />
               <Route path="/product-manager/products" element={<ProductStockPage />} />
+              <Route path="/product-manager/invoices" element={<InvoiceListPage />} />
               <Route path="/product-manager/reviews" element={<PendingReviewsPage />} />
             </Route>
           </Route>
