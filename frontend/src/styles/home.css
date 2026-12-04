@@ -54,6 +54,9 @@
 .tt-knob-2 { right: 9%; }
 .tt-light { position: absolute; left: 7%; bottom: 8%; width: 2.5%; aspect-ratio: 1; border-radius: 50%; background: var(--lime); }
 
+/* ---- Shelf (SHOP-192): 8 products in two rows of four ---- */
+.shelf-grid { grid-template-columns: repeat(4, minmax(0, 1fr)); }
+
 /* ---- Category strip ---- */
 .category-strip { list-style: none; margin: 0; padding: 0; display: grid; grid-template-columns: repeat(auto-fit, minmax(170px, 1fr)); gap: var(--space-4); }
 .category-tile {
@@ -80,5 +83,6 @@
   .home-hero-inner { grid-template-columns: 1fr; padding-top: var(--space-7); padding-bottom: var(--space-7); }
   .tt { max-width: 360px; }
   .category-strip { grid-template-columns: repeat(2, minmax(0, 1fr)); }
+  .shelf-grid { grid-template-columns: repeat(2, minmax(0, 1fr)); gap: var(--space-3); }
   .category-strip li:last-child:nth-child(odd) { grid-column: 1 / -1; }
 }

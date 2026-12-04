@@ -45,6 +45,22 @@ export const updateProduct = (id, product, token) =>
 export const deactivateProduct = (id, token) =>
   apiRequest(`/products/${encodeURIComponent(id)}`, { method: "DELETE", token });
 
+// SHOP-192: Products for "On the shelf this week" on the home page: the newest ones.
+// Asks GET /products?sort=newest&limit=N (backend SHOP-244). While the backend does
+// not know that sort it answers 400; then every product is loaded and the newest
+// (highest id) are picked here. Inactive products never come from GET /products.
+export async function listShelfProducts(limit = 8) {
+  let products;
+  try {
+    products = await apiRequest(`/products?sort=newest&limit=${limit}`);
+  } catch (err) {
+    if (err.status !== 400) throw err;
+    products = await apiRequest("/products");
+  }
+  const list = Array.isArray(products) ? products : [];
+  return [...list].sort((a, b) => Number(b.id) - Number(a.id)).slice(0, limit);
+}
+
 // GET /products/{id} → product · 404 not found (SHOP-100)
 export function getProduct(id) {
   return apiRequest(`/products/${encodeURIComponent(id)}`);
