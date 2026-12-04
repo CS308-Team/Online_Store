@@ -3,8 +3,10 @@ import { Link, useNavigate, useParams } from "react-router-dom";
 import { getCategories } from "../api/catalog";
 import { getProduct } from "../api/products";
 import { useCart } from "../cart/useCart";
+import ProductReviews from "../components/ProductReviews";
 import QuantityStepper from "../components/QuantityStepper";
 import RecordArt from "../components/RecordArt";
+import StarRating from "../components/StarRating";
 import VinylLoader from "../components/VinylLoader";
 import { formatPrice } from "../utils/format";
 
@@ -82,6 +84,12 @@ function ProductDetail({ product, category }) {
             </Link>
           )}
           <h1 className="product-detail-title">{product.name}</h1>
+          {/* SHOP-186: average from the product itself (backend SHOP-239); the link jumps to the reviews */}
+          {Number(product.review_count) > 0 && (
+            <a href="#review" className="product-rating-link" aria-label={`Rated ${Number(product.average_rating).toFixed(1)} out of 5, ${product.review_count} ratings. Go to reviews`}>
+              <StarRating value={product.average_rating} count={Number(product.review_count)} />
+            </a>
+          )}
 
           <p className="product-detail-price">{formatPrice(product.price)}</p>
 
@@ -107,6 +115,8 @@ function ProductDetail({ product, category }) {
           </dl>
         </div>
       </div>
+
+      <ProductReviews productId={product.id} />
     </section>
   );
 }

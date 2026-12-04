@@ -22,7 +22,7 @@ export default function InvoicePage() {
     return () => { active = false; };
   }, [orderId, auth.token]);
 
-  if (state.orderId !== orderId) return <VinylLoader label="Loading invoice..." />;
+  if (state.orderId !== orderId) return <VinylLoader label="Loading invoice…" />;
 
   if (state.error) {
     const notFound = state.error.status === 404 || state.error.status === 403;

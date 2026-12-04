@@ -1,6 +1,7 @@
 import { useEffect, useState } from "react";
 import { getDeliveries } from "../api/orders";
 import { useAuth } from "../auth/useAuth";
+import ErrorState from "../components/ErrorState";
 import VinylLoader from "../components/VinylLoader";
 import { formatPrice } from "../utils/format";
 
@@ -9,6 +10,7 @@ const STATUS_LABEL = { processing: "Processing", "in-transit": "In transit", del
 export default function DeliveryListPage() {
   const { auth } = useAuth();
   const [state, setState] = useState({ loading: true, deliveries: [], error: null });
+  const [reload, setReload] = useState(0); // SHOP-194: "Try again"
 
   useEffect(() => {
     let active = true;
@@ -16,15 +18,16 @@ export default function DeliveryListPage() {
       .then((deliveries) => active && setState({ loading: false, deliveries, error: null }))
       .catch((error) => active && setState({ loading: false, deliveries: [], error }));
     return () => { active = false; };
-  }, [auth.token]);
+  }, [auth.token, reload]);
 
-  if (state.loading) return <VinylLoader label="Loading deliveries..." />;
+  if (state.loading) return <VinylLoader label="Loading deliveries…" />;
 
   if (state.error) {
     return (
-      <section className="page page-message error" role="alert">
-        {state.error.status === 0 ? state.error.message : "Couldn't load the delivery list. Please try again."}
-      </section>
+      <ErrorState
+        message={state.error.status === 0 ? state.error.message : "Couldn't load the delivery list. Please try again."}
+        onRetry={() => { setState((st) => ({ ...st, loading: true })); setReload((n) => n + 1); }}
+      />
     );
   }
 
@@ -39,7 +42,11 @@ export default function DeliveryListPage() {
       </div>
 
       {deliveries.length === 0 ? (
-        <p className="page-message">No orders to deliver yet.</p>
+        <div className="card empty-state">
+          <span className="mono-xs">Nothing to deliver</span>
+          <h3>No orders to deliver yet.</h3>
+          <p className="muted">New orders appear here as soon as a customer pays.</p>
+        </div>
       ) : (
         <div className="table-scroll">
           <table className="table">

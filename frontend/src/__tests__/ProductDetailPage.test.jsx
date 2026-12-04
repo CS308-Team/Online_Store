@@ -1,6 +1,7 @@
 import { describe, it, expect, vi, afterEach } from "vitest";
 import { render, screen, cleanup, fireEvent } from "@testing-library/react";
 import { MemoryRouter, Routes, Route } from "react-router-dom";
+import { AuthContext } from "../auth/context";
 import { CartProvider } from "../cart/CartContext";
 import { CART_STORAGE_KEY } from "../cart/cartStorage";
 import ProductDetailPage from "../pages/ProductDetailPage";
@@ -17,17 +18,20 @@ const product = (stock) => ({
 function mockApi({ item, status = 200 }) {
   return vi.spyOn(globalThis, "fetch").mockImplementation(async (url) => {
     if (String(url).endsWith("/categories")) return { ok: true, status: 200, json: async () => categories };
+    if (String(url).endsWith("/reviews")) return { ok: true, status: 200, json: async () => ({ average_rating: null, rating_count: 0, reviews: [] }) };
     if (status !== 200) return { ok: false, status, json: async () => ({ detail: "Product not found" }) };
     return { ok: true, status: 200, json: async () => item };
   });
 }
 
 const renderPage = (path = "/products/7") => render(
-  <CartProvider>
-    <MemoryRouter initialEntries={[path]}>
-      <Routes><Route path="/products/:id" element={<ProductDetailPage />} /></Routes>
-    </MemoryRouter>
-  </CartProvider>
+  <AuthContext.Provider value={{ auth: null, isLoggedIn: false, logout: () => {} }}>
+    <CartProvider>
+      <MemoryRouter initialEntries={[path]}>
+        <Routes><Route path="/products/:id" element={<ProductDetailPage />} /></Routes>
+      </MemoryRouter>
+    </CartProvider>
+  </AuthContext.Provider>
 );
 
 const savedCart = () => JSON.parse(localStorage.getItem(CART_STORAGE_KEY) ?? "[]");
