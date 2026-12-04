@@ -11,6 +11,7 @@ from dotenv import load_dotenv
 from pydantic import BaseModel, EmailStr, Field
 from fastapi import Depends, FastAPI, HTTPException, Query, Response
 from fastapi.security import HTTPAuthorizationCredentials, HTTPBearer
+from typing import Literal
 
 from invoice_mail import build_invoice_pdf, send_invoice_email
 
@@ -174,6 +175,13 @@ class CartQuantityRequest(BaseModel):
 
 class CartMergeRequest(BaseModel):
     items: list[CartItemRequest]
+    # SHOP-163: puan (1–5) zorunlu, yorum isteğe bağlı
+class ReviewRequest(BaseModel):
+    rating: int = Field(ge=1, le=5)
+    comment: str | None = Field(default=None, max_length=1000)
+
+class ModerateRequest(BaseModel):
+    action: Literal["approve", "reject"]
 
 
 def get_stock(cursor, product_id: int) -> int:
@@ -231,6 +239,16 @@ SORT_OPTIONS = {
     "newest": "products.id DESC",  # SHOP-244: products have no added date, a higher id is newer
 }
 DEFAULT_ORDER = "products.id ASC"
+# SHOP-164: her ürünün ortalama puanı ve değerlendirme sayısı.
+
+RATING_JOIN = (
+    "LEFT JOIN (SELECT product_id, AVG(rating) AS average_rating, COUNT(*) AS review_count "
+    "FROM reviews GROUP BY product_id) AS ratings ON ratings.product_id = products.id "
+)
+RATING_COLUMNS = (
+    "ROUND(ratings.average_rating, 1) AS average_rating, "
+    "COALESCE(ratings.review_count, 0) AS review_count"
+)
 
 
 # %, _ and \ are special in LIKE, so escape them to search for the text as typed.
@@ -258,9 +276,10 @@ def list_products(
     order_by = SORT_OPTIONS[sort] if sort is not None else DEFAULT_ORDER
 
     query = (
-        "SELECT products.*, categories.name AS category "
+        "SELECT products.*, categories.name AS category, " + RATING_COLUMNS + " "
         "FROM products "
         "JOIN categories ON products.category_id = categories.id "
+        + RATING_JOIN
     )
     conditions = []
     params = []
@@ -296,7 +315,11 @@ def list_products(
 def get_product(product_id: int, viewer: dict | None = Depends(get_optional_user)):
     connection = get_connection()
     with connection.cursor() as cursor:
-        cursor.execute("SELECT * FROM products WHERE id = %s", (product_id,))
+        cursor.execute(
+    "SELECT products.*, " + RATING_COLUMNS + " FROM products "
+    + RATING_JOIN + "WHERE products.id = %s",
+    (product_id,),
+)
         product = cursor.fetchone()
     connection.close()
 
@@ -774,6 +797,139 @@ def list_deliveries(status: str| None = None , current_user: dict = Depends(requ
     finally:
         connection.close()
     return deliveries
+
+def has_delivered(cursor, user_id, product_id) -> bool:
+    cursor.execute(
+        "SELECT 1 FROM deliveries d JOIN orders o ON o.id = d.order_id "
+        "WHERE d.user_id = %s AND d.product_id = %s "
+        "AND (d.completed = TRUE OR o.status = 'delivered') LIMIT 1",
+        (user_id, product_id))
+    return cursor.fetchone() is not None
+
+
+@app.post("/products/{product_id:int}/reviews", status_code=201)
+def create_review(product_id: int, data: ReviewRequest,
+                  current_user: dict = Depends(require_role(CUSTOMER))):
+    comment = (data.comment or "").strip() or None      # boş yorum = yorum yok
+    comment_status = "pending" if comment else None
+    connection = get_connection()
+    try:
+        with connection.cursor() as cursor:
+            cursor.execute("SELECT id FROM products WHERE id = %s", (product_id,))
+            if cursor.fetchone() is None:
+                raise HTTPException(status_code=404, detail="Product not found")
+            if not has_delivered(cursor, current_user["id"], product_id):
+                raise HTTPException(status_code=403,
+                                    detail="You can only review products delivered to you")
+            cursor.execute("SELECT id FROM reviews WHERE user_id = %s AND product_id = %s",
+                           (current_user["id"], product_id))
+            if cursor.fetchone() is not None:
+                raise HTTPException(status_code=409, detail="You have already reviewed this product")
+            cursor.execute(
+                "INSERT INTO reviews (user_id, product_id, rating, comment, comment_status) "
+                "VALUES (%s, %s, %s, %s, %s)",
+                (current_user["id"], product_id, data.rating, comment, comment_status),
+            )
+            review_id = cursor.lastrowid
+        connection.commit()
+    finally:
+        connection.close()
+    return {"id": review_id, "rating": data.rating, "comment_status": comment_status}
+
+@app.get("/products/{product_id:int}/reviews")
+def list_reviews(product_id: int):
+    connection = get_connection()
+    try:
+        with connection.cursor() as cursor:
+            cursor.execute("SELECT id FROM products WHERE id = %s", (product_id,))
+            if cursor.fetchone() is None:
+                raise HTTPException(status_code=404, detail="Product not found")
+            cursor.execute(
+                "SELECT AVG(rating) AS average, COUNT(*) AS count "
+                "FROM reviews WHERE product_id = %s",
+                (product_id,),
+            )
+            stats = cursor.fetchone()
+            cursor.execute(
+                "SELECT reviews.id, users.name AS user_name, reviews.rating, "
+                "reviews.comment, reviews.created_at "
+                "FROM reviews JOIN users ON reviews.user_id = users.id "
+                "WHERE reviews.product_id = %s AND reviews.comment_status = 'approved' "
+                "ORDER BY reviews.created_at DESC",
+                (product_id,),
+            )
+            reviews = cursor.fetchall()
+    finally:
+        connection.close()
+    average = round(float(stats["average"]), 1) if stats["average"] is not None else None
+    return {"average_rating": average, "rating_count": stats["count"], "reviews": reviews}
+
+
+
+@app.get("/products/{product_id:int}/my-review")
+def my_review(product_id: int, current_user: dict = Depends(require_role(CUSTOMER))):
+    connection = get_connection()
+    try:
+        with connection.cursor() as cursor:
+            delivered = has_delivered(cursor, current_user["id"], product_id)
+            cursor.execute(
+                "SELECT id, rating, comment, comment_status, created_at "
+                "FROM reviews WHERE user_id = %s AND product_id = %s",
+                (current_user["id"], product_id),
+            )
+            review = cursor.fetchone()
+    finally:
+        connection.close()
+    return {"delivered": delivered, "review": review}
+
+@app.get("/reviews/pending/count")
+def count_pending_reviews(current_user: dict = Depends(require_role(PRODUCT_MANAGER))):
+    connection = get_connection()
+    try:
+        with connection.cursor() as cursor:
+            cursor.execute("SELECT COUNT(*) AS count FROM reviews WHERE comment_status = 'pending'")
+            return {"count": cursor.fetchone()["count"]}
+    finally:
+        connection.close()
+
+@app.get("/reviews/pending")
+def list_pending_reviews(current_user: dict = Depends(require_role(PRODUCT_MANAGER))):
+    connection = get_connection()
+    try:
+        with connection.cursor() as cursor:
+            cursor.execute(
+                "SELECT reviews.id, reviews.product_id, products.name AS product_name, "
+                "users.name AS user_name, reviews.rating, reviews.comment, reviews.created_at "
+                "FROM reviews "
+                "JOIN products ON reviews.product_id = products.id "
+                "JOIN users ON reviews.user_id = users.id "
+                "WHERE reviews.comment_status = 'pending' "
+                "ORDER BY reviews.created_at ASC",
+            )
+            return cursor.fetchall()
+    finally:
+        connection.close()
+
+@app.patch("/reviews/{review_id:int}")
+def moderate_review(review_id: int, data: ModerateRequest,
+                    current_user: dict = Depends(require_role(PRODUCT_MANAGER))):
+    new_status = "approved" if data.action == "approve" else "rejected"
+    connection = get_connection()
+    try:
+        with connection.cursor() as cursor:
+            cursor.execute("SELECT comment_status FROM reviews WHERE id = %s", (review_id,))
+            review = cursor.fetchone()
+            if review is None:
+                raise HTTPException(status_code=404, detail="Review not found")
+            if review["comment_status"] is None:
+                raise HTTPException(status_code=400, detail="This review has no comment to moderate")
+            cursor.execute("UPDATE reviews SET comment_status = %s WHERE id = %s",
+                           (new_status, review_id))
+        connection.commit()
+    finally:
+        connection.close()
+    return {"id": review_id, "comment_status": new_status}
+
 
 @app.patch("/products/{product_id:int}/stock")
 def stock_update(product_id:int, stock_data : StockQuantity ,current_user: dict = Depends(require_role(PRODUCT_MANAGER))):
