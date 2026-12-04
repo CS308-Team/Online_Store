@@ -358,3 +358,10 @@ a.cart-line-name:hover { text-decoration: underline; text-underline-offset: 4px;
 .stock-cell { display: flex; flex-direction: column; gap: var(--space-1); }
 .stock-cell-row { display: flex; gap: var(--space-2); align-items: center; }
 .stock-input { width: 90px; padding: 8px 10px; }
+.tag-danger { background: var(--danger); color: #fff; }
+.tag-warning { background: var(--lime); color: var(--ink); }
+.stock-row-low td { background: var(--tint-lime); }
+.stock-row-out td { background: var(--tint-pink); }
+.stock-row-out td:nth-child(2) { color: var(--danger); }
+.stock-summary-low { color: var(--lime-text); }
+.stock-legend { margin: calc(var(--space-3) * -1) 0 var(--space-4); font-size: var(--text-sm); }

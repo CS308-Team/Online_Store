@@ -5,6 +5,12 @@ import ErrorState from "../components/ErrorState";
 import StockCell from "../components/StockCell";
 import VinylLoader from "../components/VinylLoader";
 import { formatPrice } from "../utils/format";
+import { LOW_STOCK, stockLevel } from "../utils/stock";
+
+const LEVEL_TAG = {
+  out: { label: "Out of stock", className: "tag tag-danger" },
+  low: { label: "Low stock", className: "tag tag-warning" },
+};
 
 export default function ProductStockPage() {
   const { auth } = useAuth();
@@ -40,13 +46,19 @@ export default function ProductStockPage() {
   }
 
   const { products } = state;
+  const low = products.filter((p) => stockLevel(p.quantity_in_stock) === "low").length;
+  const out = products.filter((p) => stockLevel(p.quantity_in_stock) === "out").length;
 
   return (
     <section className="page">
       <div className="section-head">
         <h1 className="page-title">Products</h1>
-        <span className="mono-xs" role="status">{products.length} products</span>
+        <span className="mono-xs" role="status">
+          {products.length} products · <span className="stock-summary-low">{low} low</span> · <span className="text-danger">{out} out of stock</span>
+        </span>
       </div>
+
+      <p className="muted stock-legend">Products with {LOW_STOCK} or fewer left are marked as low stock.</p>
 
       {products.length === 0 ? (
         <div className="card empty-state">
@@ -57,18 +69,26 @@ export default function ProductStockPage() {
         <div className="table-scroll">
           <table className="table stock-table">
             <thead>
-              <tr><th>ID</th><th>Product</th><th>Category</th><th>Price</th><th>Stock</th></tr>
+              <tr><th>ID</th><th>Product</th><th>Category</th><th>Price</th><th>Stock</th><th>Level</th></tr>
             </thead>
             <tbody>
-              {products.map((p) => (
-                <tr key={p.id}>
-                  <td className="mono-xs">#{p.id}</td>
-                  <td>{p.name}{p.model && <div className="mono-xs">{p.model}</div>}</td>
-                  <td className="muted">{p.category}</td>
-                  <td>{formatPrice(p.price)}</td>
-                  <td><StockCell product={p} onSave={saveStock} /></td>
-                </tr>
-              ))}
+              {products.map((p) => {
+                const level = stockLevel(p.quantity_in_stock);
+                return (
+                  <tr key={p.id} className={level === "ok" ? undefined : `stock-row-${level}`}>
+                    <td className="mono-xs">#{p.id}</td>
+                    <td>{p.name}{p.model && <div className="mono-xs">{p.model}</div>}</td>
+                    <td className="muted">{p.category}</td>
+                    <td>{formatPrice(p.price)}</td>
+                    <td><StockCell product={p} onSave={saveStock} /></td>
+                    <td>
+                      {LEVEL_TAG[level]
+                        ? <span className={LEVEL_TAG[level].className}>{LEVEL_TAG[level].label}</span>
+                        : <span className="mono-xs">In stock</span>}
+                    </td>
+                  </tr>
+                );
+              })}
             </tbody>
           </table>
         </div>

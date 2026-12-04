@@ -3,6 +3,7 @@ import { render, screen, cleanup, fireEvent, waitFor } from "@testing-library/re
 import { MemoryRouter } from "react-router-dom";
 import { AuthContext } from "../auth/context";
 import ProductStockPage from "../pages/ProductStockPage";
+import { stockLevel } from "../utils/stock";
 
 afterEach(() => { cleanup(); vi.restoreAllMocks(); });
 
@@ -40,7 +41,7 @@ describe("ProductStockPage", () => {
     mockApi();
     renderPage();
     expect(await screen.findByText("Rega Planar 1")).toBeTruthy();
-    expect(screen.getByText("3 products")).toBeTruthy();
+    expect(screen.getByRole("status").textContent).toContain("3 products");
     expect(stockInput("Rega Planar 1").value).toBe("12");
     expect(stockInput("Sony WH-1000XM5").value).toBe("0");
   });
@@ -117,5 +118,51 @@ describe("ProductStockPage", () => {
     fireEvent.click(screen.getByText("Save"));
     await waitFor(() => expect(stockInput("Rega Planar 1").disabled).toBe(true));
     expect(screen.getByText("Saving…")).toBeTruthy();
+  });
+
+});
+
+describe("stockLevel", () => {
+  it.each([[0, "out"], [-1, "out"], [null, "out"], [1, "low"], [5, "low"], [6, "ok"], ["12", "ok"]])(
+    "%j is %s", (n, level) => expect(stockLevel(n)).toBe(level));
+});
+
+describe("stock highlighting", () => {
+  const rowOf = (name) => screen.getByText(name).closest("tr");
+
+  it("highlights low and out of stock rows", async () => {
+    mockApi();
+    renderPage();
+    await screen.findByText("Rega Planar 1");
+    expect(rowOf("Rega Planar 1").className).toBe("");
+    expect(rowOf("Blue Train LP").className).toBe("stock-row-low");
+    expect(rowOf("Sony WH-1000XM5").className).toBe("stock-row-out");
+  });
+  it("labels each row with its stock level", async () => {
+    mockApi();
+    renderPage();
+    await screen.findByText("Rega Planar 1");
+    expect(rowOf("Rega Planar 1").textContent).toContain("In stock");
+    expect(rowOf("Blue Train LP").textContent).toContain("Low stock");
+    const outTag = screen.getByText("Out of stock", { selector: ".tag" });
+    expect(outTag.className).toContain("tag-danger");
+  });
+  it("counts low and out of stock products", async () => {
+    mockApi();
+    renderPage();
+    await screen.findByText("Rega Planar 1");
+    expect(screen.getByRole("status").textContent).toBe("3 products · 1 low · 1 out of stock");
+  });
+  it("updates the highlight after the stock is saved", async () => {
+    mockApi();
+    renderPage();
+    await screen.findByText("Rega Planar 1");
+    fireEvent.change(stockInput("Rega Planar 1"), { target: { value: "2" } });
+    fireEvent.click(screen.getByText("Save"));
+    await waitFor(() => expect(rowOf("Rega Planar 1").className).toBe("stock-row-low"));
+    fireEvent.change(stockInput("Sony WH-1000XM5"), { target: { value: "40" } });
+    fireEvent.click(screen.getByText("Save"));
+    await waitFor(() => expect(rowOf("Sony WH-1000XM5").className).toBe(""));
+    expect(document.querySelector(".section-head [role=status]").textContent).toBe("3 products · 2 low · 0 out of stock");
   });
 });
