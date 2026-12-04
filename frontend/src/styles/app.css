@@ -383,3 +383,8 @@ a.cart-line-name:hover { text-decoration: underline; text-underline-offset: 4px;
   .category-add { flex-direction: column; align-items: stretch; }
   .category-add .btn { margin-top: 0; }
 }
+
+/* SHOP-174: invoice PDF buttons */
+.invoice-pdf { white-space: nowrap; }
+.invoice-pdf .btn + .btn { margin-left: var(--space-2); }
+.invoice-pdf .field-error { display: block; white-space: normal; margin-top: var(--space-2); max-width: 260px; }
