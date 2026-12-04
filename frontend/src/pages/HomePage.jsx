@@ -1,11 +1,56 @@
+import { useEffect, useState } from "react";
 import { Link } from "react-router-dom";
+import { getCategories } from "../api/catalog";
 import HeroTurntable from "../components/HeroTurntable";
-import { STORE_CATEGORIES, categoryPath } from "../utils/categories";
+import VinylLoader from "../components/VinylLoader";
+import { categoryPath } from "../utils/categories";
 import "../styles/home.css";
 
 // SHOP-190 (story SHOP-166): Home page built on the Kozalak theme and the
 // shared components: turntable hero, category strip and "On the shelf this week".
-// The strip and the shelf get their data from the API in SHOP-191 and SHOP-192.
+// SHOP-191: the category strip comes from GET /categories.
+// The shelf gets its data from the API in SHOP-192.
+
+function CategoryStrip() {
+  const [state, setState] = useState({ loading: true, categories: [], failed: false });
+  const [reload, setReload] = useState(0);
+
+  useEffect(() => {
+    let active = true;
+    getCategories()
+      .then((list) => active && setState({ loading: false, categories: Array.isArray(list) ? list : [], failed: false }))
+      .catch(() => active && setState({ loading: false, categories: [], failed: true }));
+    return () => { active = false; };
+  }, [reload]);
+
+  if (state.loading) return <VinylLoader size={64} label="Loading categories…" />;
+  if (state.failed) {
+    return (
+      <div className="card empty-state">
+        <p className="muted">Couldn’t load the categories.</p>
+        <button type="button" className="btn btn-sm btn-ghost"
+                onClick={() => { setState((s) => ({ ...s, loading: true })); setReload((n) => n + 1); }}>
+          Try again
+        </button>
+      </div>
+    );
+  }
+  if (state.categories.length === 0) {
+    return <div className="card empty-state"><p className="muted">No categories yet.</p></div>;
+  }
+  return (
+    <ul className="category-strip">
+      {state.categories.map((c, i) => (
+        <li key={c.id ?? c.name}>
+          <Link to={categoryPath(c.name)} className={`category-tile category-tile-${i % 5}`}>
+            <span className="category-tile-name">{c.name}</span>
+            <span className="mono-xs category-tile-cta">Browse</span>
+          </Link>
+        </li>
+      ))}
+    </ul>
+  );
+}
 
 export default function HomePage() {
   return (
@@ -31,16 +76,7 @@ export default function HomePage() {
         <div className="section-head">
           <h2 id="home-categories">Shop by category</h2>
         </div>
-        <ul className="category-strip">
-          {STORE_CATEGORIES.map((name, i) => (
-            <li key={name}>
-              <Link to={categoryPath(name)} className={`category-tile category-tile-${i % 5}`}>
-                <span className="category-tile-name">{name}</span>
-                <span className="mono-xs category-tile-cta">Browse</span>
-              </Link>
-            </li>
-          ))}
-        </ul>
+        <CategoryStrip />
       </section>
 
       <section className="page home-section" aria-labelledby="home-shelf">

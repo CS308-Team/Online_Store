@@ -55,7 +55,7 @@
 .tt-light { position: absolute; left: 7%; bottom: 8%; width: 2.5%; aspect-ratio: 1; border-radius: 50%; background: var(--lime); }
 
 /* ---- Category strip ---- */
-.category-strip { list-style: none; margin: 0; padding: 0; display: grid; grid-template-columns: repeat(5, minmax(0, 1fr)); gap: var(--space-4); }
+.category-strip { list-style: none; margin: 0; padding: 0; display: grid; grid-template-columns: repeat(auto-fit, minmax(170px, 1fr)); gap: var(--space-4); }
 .category-tile {
   display: flex; flex-direction: column; justify-content: space-between; gap: var(--space-6);
   min-height: 140px; padding: var(--space-5); text-decoration: none; color: var(--paper);
@@ -80,5 +80,5 @@
   .home-hero-inner { grid-template-columns: 1fr; padding-top: var(--space-7); padding-bottom: var(--space-7); }
   .tt { max-width: 360px; }
   .category-strip { grid-template-columns: repeat(2, minmax(0, 1fr)); }
-  .category-strip li:last-child { grid-column: 1 / -1; }
+  .category-strip li:last-child:nth-child(odd) { grid-column: 1 / -1; }
 }
