@@ -1,6 +1,7 @@
 import logging
 import os
 from datetime import datetime, timedelta, timezone
+from decimal import ROUND_HALF_UP, Decimal
 from fastapi import FastAPI, HTTPException
 import pymysql
 
@@ -74,6 +75,19 @@ class OrderStatusUpdate(BaseModel):
 class StockQuantity(BaseModel):
     stock : int = Field(ge=0)
 
+# SHOP-229: requirement 9 fields plus category and cost. Lengths follow the products table.
+class ProductRequest(BaseModel):
+    name: str = Field(min_length=1, max_length=200)
+    model: str = Field(min_length=1, max_length=100)
+    serial_number: str = Field(min_length=1, max_length=100)
+    description: str = Field(min_length=1)
+    quantity_in_stock: int = Field(ge=0)
+    price: Decimal = Field(gt=0, max_digits=10, decimal_places=2)
+    warranty_status: str = Field(min_length=1, max_length=100)
+    distributor: str = Field(min_length=1, max_length=200)
+    category_id: int
+    cost: Decimal | None = Field(default=None, ge=0, max_digits=10, decimal_places=2)  # SHOP-227: None = 50% of price
+
 NEXT_STATUS = {"processing":"in-transit", "in-transit":"delivered"}
 
 def get_connection():
@@ -131,6 +145,21 @@ def get_current_user(credentials: HTTPAuthorizationCredentials | None = Depends(
         raise HTTPException(status_code=401, detail="Invalid token",
                             headers={"WWW-Authenticate": "Bearer"})
     return {"id": int(payload["sub"]), "role": payload["role"]}
+
+
+def get_optional_user(credentials: HTTPAuthorizationCredentials | None = Depends(bearer_scheme)):
+    """Public endpoints: the logged-in user if the token is valid, otherwise None (never 401)."""
+    if credentials is None:
+        return None
+    try:
+        payload = jwt.decode(credentials.credentials, JWT_SECRET, algorithms=[JWT_ALGORITHM])
+    except jwt.InvalidTokenError:
+        return None
+    return {"id": int(payload["sub"]), "role": payload["role"]}
+
+
+def is_product_manager(user: dict | None) -> bool:
+    return user is not None and user["role"] == PRODUCT_MANAGER
 
 class CartItemRequest(BaseModel):
     product_id: int
@@ -209,7 +238,10 @@ def list_products(
     category_name: str | None = None,
     sort: str | None = None,
     search: str | None = None,
+    include_inactive: bool = False,
+    viewer: dict | None = Depends(get_optional_user),
 ):
+    manager = is_product_manager(viewer)
     if sort is not None and sort not in SORT_OPTIONS:
         allowed = ", ".join(SORT_OPTIONS)
         raise HTTPException(
@@ -226,6 +258,10 @@ def list_products(
     )
     conditions = []
     params = []
+    # SHOP-228: deactivated products never reach the catalog or search.
+    # Only the product manager's list (SHOP-175) asks for them with include_inactive=true.
+    if not (include_inactive and manager):
+        conditions.append("products.is_active = TRUE")
     if category_name is not None:
         conditions.append("categories.name = %s")
         params.append(category_name)
@@ -242,10 +278,13 @@ def list_products(
         cursor.execute(query, params)
         products = cursor.fetchall()
     connection.close()
+    if not manager:
+        for product in products:
+            product.pop("cost", None)  # SHOP-227: cost is only for the product manager
     return products
 
 @app.get("/products/{product_id:int}") # endpoint
-def get_product(product_id: int):
+def get_product(product_id: int, viewer: dict | None = Depends(get_optional_user)):
     connection = get_connection()
     with connection.cursor() as cursor:
         cursor.execute("SELECT * FROM products WHERE id = %s", (product_id,))
@@ -254,6 +293,8 @@ def get_product(product_id: int):
 
     if product is None:
         raise HTTPException(status_code=404, detail="Product not found")
+    if not is_product_manager(viewer):
+        product.pop("cost", None)  # SHOP-227: cost is only for the product manager
     return product
 
 @app.get("/categories")
@@ -741,3 +782,94 @@ def stock_update(product_id:int, stock_data : StockQuantity ,current_user: dict 
             return {"product_id": product_id, "old_stock": products["quantity_in_stock"], "new_stock": stock_data.stock}
     finally:
         connection.close()
+
+
+def product_cost(data: ProductRequest) -> Decimal:
+    """SHOP-227: the cost the product manager typed, or 50% of the price when left empty."""
+    if data.cost is not None:
+        return data.cost
+    return (data.price * Decimal("0.5")).quantize(Decimal("0.01"), rounding=ROUND_HALF_UP)
+
+
+def check_product_fields(cursor, data: ProductRequest, product_id: int = 0):
+    """SHOP-229: the category must exist (422, shown next to the field) and the serial number
+    must not belong to another product (409). product_id is the product being edited, 0 when new."""
+    cursor.execute("SELECT id FROM categories WHERE id = %s", (data.category_id,))
+    if cursor.fetchone() is None:
+        raise HTTPException(status_code=422, detail=[{
+            "type": "value_error", "loc": ["body", "category_id"],
+            "msg": "Category not found", "input": data.category_id,
+        }])
+    cursor.execute(
+        "SELECT id FROM products WHERE serial_number = %s AND id <> %s",
+        (data.serial_number, product_id),
+    )
+    if cursor.fetchone() is not None:
+        raise HTTPException(status_code=409, detail="Another product already uses this serial number")
+
+
+def product_values(data: ProductRequest) -> tuple:
+    return (data.name, data.model, data.serial_number, data.description, data.quantity_in_stock,
+            data.price, data.warranty_status, data.distributor, data.category_id, product_cost(data))
+
+
+# SHOP-229 (story SHOP-160): product manager adds a product.
+@app.post("/products", status_code=201)
+def create_product(data: ProductRequest, current_user: dict = Depends(require_role(PRODUCT_MANAGER))):
+    connection = get_connection()
+    try:
+        with connection.cursor() as cursor:
+            check_product_fields(cursor, data)
+            cursor.execute(
+                "INSERT INTO products (name, model, serial_number, description, quantity_in_stock, "
+                "price, warranty_status, distributor, category_id, cost) "
+                "VALUES (%s, %s, %s, %s, %s, %s, %s, %s, %s, %s)",
+                product_values(data),
+            )
+            product_id = cursor.lastrowid
+            connection.commit()
+            cursor.execute("SELECT * FROM products WHERE id = %s", (product_id,))
+            return cursor.fetchone()
+    finally:
+        connection.close()
+
+
+# SHOP-229 (story SHOP-160): product manager edits a product. Same body as create.
+@app.put("/products/{product_id:int}")
+def update_product(product_id: int, data: ProductRequest,
+                   current_user: dict = Depends(require_role(PRODUCT_MANAGER))):
+    connection = get_connection()
+    try:
+        with connection.cursor() as cursor:
+            cursor.execute("SELECT id FROM products WHERE id = %s FOR UPDATE", (product_id,))
+            if cursor.fetchone() is None:
+                raise HTTPException(status_code=404, detail="Product not found")
+            check_product_fields(cursor, data, product_id)
+            cursor.execute(
+                "UPDATE products SET name = %s, model = %s, serial_number = %s, description = %s, "
+                "quantity_in_stock = %s, price = %s, warranty_status = %s, distributor = %s, "
+                "category_id = %s, cost = %s WHERE id = %s",
+                product_values(data) + (product_id,),
+            )
+            connection.commit()
+            cursor.execute("SELECT * FROM products WHERE id = %s", (product_id,))
+            return cursor.fetchone()
+    finally:
+        connection.close()
+
+
+# SHOP-230 (story SHOP-160): soft delete. The row stays with is_active = FALSE,
+# so orders, invoices and deliveries that point to it keep working.
+@app.delete("/products/{product_id:int}", status_code=204)
+def deactivate_product(product_id: int, current_user: dict = Depends(require_role(PRODUCT_MANAGER))):
+    connection = get_connection()
+    try:
+        with connection.cursor() as cursor:
+            cursor.execute("SELECT id FROM products WHERE id = %s", (product_id,))
+            if cursor.fetchone() is None:
+                raise HTTPException(status_code=404, detail="Product not found")
+            cursor.execute("UPDATE products SET is_active = FALSE WHERE id = %s", (product_id,))
+            connection.commit()
+    finally:
+        connection.close()
+    return Response(status_code=204)
