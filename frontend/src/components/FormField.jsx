@@ -2,7 +2,7 @@
 // so it is not repeated in every form.
 export default function FormField({ id, label, error, hint, as = "input", ...inputProps }) {
   const Tag = as;
-  const className = (as === "textarea" ? "textarea" : "input") + (error ? " invalid" : "");
+  const className = (as === "textarea" ? "textarea" : as === "select" ? "select" : "input") + (error ? " invalid" : "");
   const describedBy = error ? `${id}-error` : hint ? `${id}-hint` : undefined;
   return (
     <div className="field">

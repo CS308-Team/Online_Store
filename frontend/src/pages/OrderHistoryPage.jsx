@@ -5,7 +5,7 @@ import { useAuth } from "../auth/useAuth";
 import OrderStatusBadge from "../components/OrderStatusBadge";
 import VinylLoader from "../components/VinylLoader";
 import { formatPrice } from "../utils/format";
-import { statusInfo } from "../utils/orderStatus";
+import { normalizeStatus, statusInfo } from "../utils/orderStatus";
 
 // SHOP-125 (story SHOP-90): The customer sees their past orders and the status of each one.
 // Newest first. Each order links to its invoice.
@@ -82,6 +82,8 @@ const STEPS = ["Processing", "In transit", "Delivered"];
 
 function OrderCard({ order }) {
   const { step } = statusInfo(order.status);
+  // SHOP-185: products can be reviewed once the order is delivered
+  const delivered = normalizeStatus(order.status) === "delivered";
   const date = formatDate(order.created_at);
   return (
     <li className="card order-card">
@@ -113,6 +115,12 @@ function OrderCard({ order }) {
               <span className="muted"> × {item.quantity}</span>
               {item.unit_price != null && (
                 <span className="order-item-price">{formatPrice(Number(item.unit_price) * item.quantity)}</span>
+              )}
+              {delivered && (
+                <Link to={`/products/${item.product_id}#review`} className="btn btn-sm btn-ghost order-item-review"
+                  aria-label={`Write a review for ${item.product_name ?? `product #${item.product_id}`}`}>
+                  Write a review
+                </Link>
               )}
             </li>
           ))}

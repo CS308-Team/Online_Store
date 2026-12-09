@@ -1,6 +1,7 @@
 import { Link, NavLink, useLocation, useNavigate, useSearchParams } from "react-router-dom";
 import { useAuth } from "../auth/useAuth";
 import { useCart } from "../cart/useCart";
+import { usePendingReviewCount } from "../reviews/usePendingReviewCount";
 import { ROLE_LABEL, homePathFor, menuFor } from "../auth/roles";
 import wordmarkUrl from "../assets/brand/wordmark.svg";
 import SearchBar from "./SearchBar";
@@ -12,6 +13,8 @@ export default function Header() {
   const { count } = useCart();
   // the shop (cart) is for guests and customers; staff roles only see their panels
   const shopper = !auth || auth.role === "Customer";
+  // SHOP-189: comments waiting for approval, shown next to "Comments" for product managers
+  const pendingReviews = usePendingReviewCount(auth?.role === "Product Manager" ? auth.token : null);
   const navigate = useNavigate();
   const location = useLocation();
   const [params] = useSearchParams();
@@ -40,9 +43,15 @@ export default function Header() {
           )}
           {auth ? (
             <>
-              {menuFor(auth.role).map((item) => (
-                <NavLink key={item.to} to={item.to} end={item.end} className="mono header-menu-link">{item.label}</NavLink>
-              ))}
+              {menuFor(auth.role).map((item) => {
+                const badge = item.badge === "pendingReviews" ? pendingReviews : 0;
+                return (
+                  <NavLink key={item.to} to={item.to} end={item.end} className="mono header-menu-link header-cart"
+                    aria-label={badge ? `${item.label}, ${badge} waiting for approval` : undefined}>
+                    {item.label}{badge > 0 && <span className="header-cart-count">{badge}</span>}
+                  </NavLink>
+                );
+              })}
               {auth.role === "Customer"
                 ? <>
                     <NavLink to="/orders" className="mono header-menu-link">Orders</NavLink>

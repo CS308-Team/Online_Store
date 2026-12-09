@@ -14,6 +14,8 @@ CREATE TABLE products (
     warranty_status   VARCHAR(100)   NOT NULL,
     distributor       VARCHAR(200)   NOT NULL,
     sold_count        INT            NOT NULL DEFAULT 0,
+    cost              DECIMAL(10, 2) NOT NULL DEFAULT (price * 0.5), -- SHOP-227: defaults to 50% of price
+    is_active         BOOLEAN        NOT NULL DEFAULT TRUE,          -- SHOP-228: FALSE = deactivated (SHOP-230)
     category_id       INT            NOT NULL, -- this line is for linking products to categories
     FOREIGN KEY (category_id) REFERENCES categories(id) -- we made category_id product's foreign key 
 );
@@ -83,4 +85,16 @@ CREATE TABLE deliveries (
     FOREIGN KEY (order_id)   REFERENCES orders(id),
     FOREIGN KEY (user_id)    REFERENCES users(id),
     FOREIGN KEY (product_id) REFERENCES products(id)
+);
+CREATE TABLE reviews (
+    id             INT AUTO_INCREMENT PRIMARY KEY,
+    user_id        INT NOT NULL,
+    product_id     INT NOT NULL,
+    rating         TINYINT NOT NULL CHECK (rating BETWEEN 1 AND 5),
+    comment        TEXT NULL,
+    comment_status VARCHAR(20) NULL,  -- NULL (yorum yok) | 'pending' | 'approved' | 'rejected'
+    created_at     DATETIME NOT NULL DEFAULT CURRENT_TIMESTAMP,
+    UNIQUE (user_id, product_id),     -- her müşteri bir ürüne bir kez
+    FOREIGN KEY (user_id)    REFERENCES users(id)    ON DELETE CASCADE,
+    FOREIGN KEY (product_id) REFERENCES products(id) ON DELETE CASCADE
 );

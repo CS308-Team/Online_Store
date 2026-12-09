@@ -4,7 +4,7 @@ from main import app, create_access_token
 
 client = TestClient(app)
 
-PRODUCT_ID = 8  # Bookshelf Speakers
+PRODUCT_ID = 8  # Acoustic Guitar
 
 
 def auth(role):

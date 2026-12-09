@@ -2,6 +2,7 @@ import { useEffect, useRef, useState } from "react";
 import { Link, useSearchParams } from "react-router-dom";
 import { searchProducts } from "../api/products";
 import ProductCard from "../components/ProductCard";
+import ErrorState from "../components/ErrorState";
 import SortSelect from "../components/SortSelect";
 import VinylLoader from "../components/VinylLoader";
 import { useSortParam } from "../utils/useSortParam";
@@ -19,6 +20,7 @@ export default function SearchPage() {
   // Same search, new sort: the old list stays (faded) until the new order arrives.
   const [result, setResult] = useState({ key: null, query: null, products: [], error: "" });
   const latestKey = useRef(requestKey);
+  const [reload, setReload] = useState(0); // SHOP-194: "Try again"
 
   useEffect(() => {
     latestKey.current = requestKey;
@@ -33,7 +35,7 @@ export default function SearchPage() {
           error: err.status === 0 ? err.message : "Something went wrong while searching. Please try again later.",
         });
       });
-  }, [query, sort, requestKey]);
+  }, [query, sort, requestKey, reload]);
 
   if (!query) {
     return (
@@ -48,7 +50,12 @@ export default function SearchPage() {
   if (result.query !== query) return <VinylLoader label="Searching…" />;
 
   if (result.error) {
-    return <section className="page page-message error" role="alert">{result.error}</section>;
+    return (
+      <ErrorState
+        message={result.error}
+        onRetry={() => { setResult((r) => ({ ...r, query: null })); setReload((n) => n + 1); }}
+      />
+    );
   }
 
   const count = result.products.length;
