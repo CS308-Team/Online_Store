@@ -1108,3 +1108,52 @@ def delete_category(category_id: int, current_user: dict = Depends(require_role(
     finally:
         connection.close()
     return Response(status_code=204)
+
+
+@app.get("/deliveries/orders")
+def list_delivery_orders(status: str | None = None,
+                         current_user: dict = Depends(require_role(PRODUCT_MANAGER))):
+    query = (
+        "SELECT o.id AS order_id, o.status, o.created_at, o.delivered_at, o.total_price, "
+        "u.id AS customer_id, u.name AS customer_name, d.address, d.completed, "
+        "d.product_id, p.name AS product_name, d.quantity, d.total_price AS line_total "
+        "FROM deliveries d "
+        "JOIN orders o ON d.order_id = o.id "
+        "JOIN users u ON d.user_id = u.id "
+        "JOIN products p ON d.product_id = p.id "
+    )
+    params = ()
+    if status is not None:
+        query += "WHERE o.status = %s "
+        params = (status,)
+    query += "ORDER BY o.id, d.id"
+    connection = get_connection()
+    try:
+        with connection.cursor() as cursor:
+            cursor.execute(query, params)
+            rows = cursor.fetchall()
+    finally:
+        connection.close()
+    
+    orders = {}
+    for row in rows:
+        if row["order_id"] not in orders:
+            orders[row["order_id"]] = {
+                "order_id": row["order_id"],
+                "status": row["status"],
+                "created_at": row["created_at"],
+                "delivered_at": row["delivered_at"],
+                "total_price": row["total_price"],
+                "customer_id": row["customer_id"],
+                "customer_name": row["customer_name"],
+                "address": row["address"],
+                "completed": row["completed"],
+                "items": [],
+            }
+        orders[row["order_id"]]["items"].append({
+            "product_id": row["product_id"],
+            "product_name": row["product_name"],
+            "quantity": row["quantity"],
+            "total_price": row["line_total"],
+        })
+    return list(orders.values())

@@ -22,6 +22,7 @@ export const ROLE_MENU = {
   "Product Manager": [
     { to: "/product-manager", label: "Product dashboard", end: true },
     { to: "/product-manager/deliveries", label: "Deliveries" },
+    { to: "/product-manager/reviews", label: "Comments", badge: "pendingReviews" }, // SHOP-188, SHOP-189
   ],
   "Support Agent": [{ to: "/support", label: "Support dashboard" }],
 };
