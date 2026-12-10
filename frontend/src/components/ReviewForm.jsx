@@ -1,14 +1,17 @@
 import { useEffect, useRef, useState } from "react";
 import { Link, useLocation } from "react-router-dom";
-import { createReview, getMyReview } from "../api/reviews";
+import { addComment, createReview, getMyReview } from "../api/reviews";
 import { useAuth } from "../auth/useAuth";
 import StarRating from "./StarRating";
 
 const MAX_COMMENT = 1000; // same limit as the backend (ReviewRequest)
 
-// SHOP-183: The review form on the product page, shown only if this user can review:
-// a customer who received the product (GET /my-review → delivered) and has not reviewed it yet.
-// SHOP-184: After sending, says the rating is live and the comment waits for approval.
+// SHOP-183/184, SHOP-362: The review area on the product page.
+// Requirement 5: a rating counts right away, a comment waits for a product manager.
+// So they are two separate parts with their own buttons:
+//   1. Your rating  — stars + "Save rating"  (POST /products/{id}/reviews)
+//   2. Your comment — text + "Send comment" (PATCH /products/{id}/my-review), after the rating
+// Only a customer who received the product (GET /my-review → delivered) can use them.
 export default function ReviewForm({ productId, onReviewed }) {
   const { auth, logout } = useAuth();
   const location = useLocation();
@@ -44,30 +47,54 @@ export default function ReviewForm({ productId, onReviewed }) {
 
   if (mine.key !== key) return null;          // still checking (a quick request)
   if (mine.error) return null;                // the reviews list stays usable without the form
-  if (mine.review) return <MyReview review={mine.review} />;
-  if (!mine.delivered) {
+  if (!mine.review && !mine.delivered) {
     return <p className="review-note">You can rate and comment on this product after it has been delivered to you.</p>;
   }
 
+  // Both parts change the same review, so they share these helpers
+  const saveReview = (review) => setMine((prev) => ({ ...prev, review }));
+  const reloadMine = () => { setMine((prev) => ({ ...prev, key: null })); setReload((n) => n + 1); };
+
   return (
-    <NewReviewForm
-      productId={productId}
-      token={auth.token}
-      onSaved={(review) => {
-        setMine((prev) => ({ ...prev, review }));
-        onReviewed?.();
-      }}
-      onAlreadyReviewed={() => { setMine((prev) => ({ ...prev, key: null })); setReload((n) => n + 1); }}
-      onUnauthorized={logout}
-    />
+    <div className="review-parts">
+      <RatingPart
+        productId={productId}
+        token={auth.token}
+        review={mine.review}
+        onSaved={(review) => { saveReview(review); onReviewed?.(); }}   // the average changes at once
+        onAlreadyReviewed={reloadMine}
+        onUnauthorized={logout}
+      />
+      <CommentPart
+        productId={productId}
+        token={auth.token}
+        review={mine.review}
+        onSaved={saveReview}           // the comment is not public yet, so the list stays the same
+        onOutdated={reloadMine}
+        onUnauthorized={logout}
+      />
+    </div>
   );
 }
 
-function NewReviewForm({ productId, token, onSaved, onAlreadyReviewed, onUnauthorized }) {
+// Part 1: the rating. Saved on its own and counted in the average right away.
+function RatingPart({ productId, token, review, onSaved, onAlreadyReviewed, onUnauthorized }) {
   const [rating, setRating] = useState(0);
-  const [comment, setComment] = useState("");
   const [error, setError] = useState("");
   const [sending, setSending] = useState(false);
+
+  // Already rated: show it (a rating is given once)
+  if (review) {
+    return (
+      <div className="card review-part" role="status">
+        <span className="mono-xs">Your rating</span>
+        <StarRating value={review.rating} />
+        <p className="review-mine-status">
+          {review.justRated ? "Thanks! Your rating counts now." : "Your rating counts in the average."}
+        </p>
+      </div>
+    );
+  }
 
   const submit = async (e) => {
     e.preventDefault();
@@ -78,65 +105,105 @@ function NewReviewForm({ productId, token, onSaved, onAlreadyReviewed, onUnautho
     setError("");
     setSending(true);
     try {
-      const saved = await createReview(productId, { rating, comment }, token);
-      onSaved({ rating: saved.rating ?? rating, comment: comment.trim() || null, comment_status: saved.comment_status ?? null, justSent: true });
+      const saved = await createReview(productId, { rating }, token);
+      onSaved({ id: saved.id, rating: saved.rating ?? rating, comment: null, comment_status: null, justRated: true });
     } catch (err) {
       setSending(false);
       if (err.status === 401) return onUnauthorized();
-      if (err.status === 409) return onAlreadyReviewed(); // reload: shows the existing review
-      if (err.status === 403) setError("You can only review products that were delivered to you.");
+      if (err.status === 409) return onAlreadyReviewed(); // rated in another tab: reload shows it
+      if (err.status === 403) setError("You can only rate products that were delivered to you.");
       else if (err.status === 0) setError(err.message);
-      else setError("Couldn't send your review. Please try again.");
+      else setError("Couldn't save your rating. Please try again.");
     }
   };
 
   return (
-    <form className="card review-form" onSubmit={submit} noValidate aria-label="Write a review">
+    <form className="card review-part" onSubmit={submit} noValidate aria-label="Rate this product">
       <h3 className="review-form-title">Rate this product</h3>
       <StarRating value={rating} onChange={(n) => { setRating(n); setError(""); }} name={`rating-${productId}`} />
+      <span className="mono-xs">Your rating shows right away.</span>
+      {error && <p className="field-error" role="alert">{error}</p>}
+      <button type="submit" className="btn" disabled={sending}>{sending ? "Saving…" : "Save rating"}</button>
+    </form>
+  );
+}
 
+// Part 2: the comment. Belongs to the rating, so it opens after the rating is saved.
+// A product manager approves it before it appears on the page.
+function CommentPart({ productId, token, review, onSaved, onOutdated, onUnauthorized }) {
+  const [comment, setComment] = useState("");
+  const [error, setError] = useState("");
+  const [sending, setSending] = useState(false);
+  const status = review?.comment_status;
+
+  // A comment is waiting or published: show it with its status
+  if (review?.comment && (status === "pending" || status === "approved")) {
+    let message = "Your comment is published.";
+    if (status === "pending") {
+      message = review.justCommented
+        ? "Thanks! Your comment will appear after a product manager approves it."
+        : "Your comment is waiting for a product manager’s approval.";
+    }
+    return (
+      <div className="card review-part" role="status">
+        <span className="mono-xs">Your comment</span>
+        <p className="review-mine-comment">“{review.comment}”</p>
+        <p className="review-mine-status">{message}</p>
+      </div>
+    );
+  }
+
+  const canComment = Boolean(review);   // no rating yet → the comment box waits
+  const submit = async (e) => {
+    e.preventDefault();
+    if (!comment.trim()) {
+      setError("Write a comment first.");
+      return;
+    }
+    setError("");
+    setSending(true);
+    try {
+      const saved = await addComment(productId, comment, token);
+      onSaved({ ...review, comment: comment.trim(), comment_status: saved.comment_status ?? "pending", justCommented: true });
+    } catch (err) {
+      setSending(false);
+      if (err.status === 401) return onUnauthorized();
+      if (err.status === 404 || err.status === 409) return onOutdated(); // the review changed elsewhere: reload shows it
+      if (err.status === 405) setError("Comments can't be added to a saved rating yet. Please try again later.");
+      else if (err.status === 0) setError(err.message);
+      else setError("Couldn't send your comment. Please try again.");
+    }
+  };
+
+  return (
+    <form className="card review-part" onSubmit={submit} noValidate aria-label="Write a comment">
+      <h3 className="review-form-title">Write a comment</h3>
+      {status === "rejected" && (
+        <p className="review-note">Your earlier comment was not approved. You can write a new one.</p>
+      )}
       <div className="field">
-        <label htmlFor="review-comment">Comment <span className="muted">(optional)</span></label>
+        <label htmlFor="review-comment">Comment</label>
         <textarea
           id="review-comment"
           className="textarea"
           rows={4}
           maxLength={MAX_COMMENT}
           value={comment}
-          onChange={(e) => setComment(e.target.value)}
+          onChange={(e) => { setComment(e.target.value); setError(""); }}
           placeholder="What did you like or dislike?"
           aria-describedby="review-comment-help"
+          disabled={!canComment}
         />
         <span id="review-comment-help" className="mono-xs">
-          {comment.length}/{MAX_COMMENT} · Your rating shows right away. A product manager checks comments before they appear.
+          {canComment
+            ? `${comment.length}/${MAX_COMMENT} · A product manager checks comments before they appear.`
+            : "Save your rating first, then you can write a comment."}
         </span>
       </div>
-
       {error && <p className="field-error" role="alert">{error}</p>}
-      <button type="submit" className="btn" disabled={sending}>{sending ? "Sending…" : "Send review"}</button>
+      <button type="submit" className="btn btn-ghost" disabled={!canComment || sending}>
+        {sending ? "Sending…" : "Send comment"}
+      </button>
     </form>
-  );
-}
-
-// The customer's own review, after sending it or when coming back later (SHOP-184).
-function MyReview({ review }) {
-  const status = review.comment_status;
-  let message;
-  if (review.justSent) {
-    message = status === "pending"
-      ? "Thanks! Your rating is live now. Your comment will appear after a product manager approves it."
-      : "Thanks! Your rating is live now.";
-  } else if (status === "pending") message = "Your comment is waiting for a product manager’s approval.";
-  else if (status === "approved") message = "Your comment is published.";
-  else if (status === "rejected") message = "Your comment was not approved, but your rating still counts.";
-  else message = "Thanks for rating this product.";
-
-  return (
-    <div className="card review-mine" role="status">
-      <span className="mono-xs">Your review</span>
-      <StarRating value={review.rating} />
-      {review.comment && <p className="review-mine-comment">“{review.comment}”</p>}
-      <p className="review-mine-status">{message}</p>
-    </div>
   );
 }
