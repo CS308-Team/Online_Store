@@ -93,6 +93,16 @@ describe("ProductDetailPage", () => {
     expect(screen.getByRole("link", { name: "View cart (2)" }).getAttribute("href")).toBe("/cart");
   });
 
+  it("counts every item in the cart in the View cart link", async () => {
+    localStorage.setItem(CART_STORAGE_KEY, JSON.stringify([{ product_id: 3, quantity: 4 }]));
+    mockApi({ item: product(5) });
+    renderPage();
+    await screen.findByText("In stock: 5");
+    expect(screen.getByRole("link", { name: "View cart (4)" })).toBeTruthy();
+    fireEvent.click(screen.getByRole("button", { name: "Add to cart" }));
+    expect(screen.getByRole("link", { name: "View cart (5)" })).toBeTruthy();
+  });
+
   it("only lets you add what is left after the cart", async () => {
     localStorage.setItem(CART_STORAGE_KEY, JSON.stringify([{ product_id: 7, quantity: 3 }]));
     mockApi({ item: product(5) });
