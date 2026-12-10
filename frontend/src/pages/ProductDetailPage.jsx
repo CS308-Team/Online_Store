@@ -9,10 +9,12 @@ import RecordArt from "../components/RecordArt";
 import StarRating from "../components/StarRating";
 import VinylLoader from "../components/VinylLoader";
 import { formatPrice } from "../utils/format";
+import { stockLabel } from "../utils/stock";
 
 // SHOP-100: Product detail page with all product properties.
 // SHOP-101: Stock count, "Out of stock" label, Add to cart disabled when stock is 0.
 // SHOP-115: Add to cart with a quantity; the cart can never hold more than the stock.
+// SHOP-366: the stock number is shown only when few are left ("Only 3 left").
 export default function ProductDetailPage() {
   const { id } = useParams();
   const [state, setState] = useState({ id: null, product: null, category: "", error: null });
@@ -55,7 +57,7 @@ export default function ProductDetailPage() {
 function ProductDetail({ product, category }) {
   const navigate = useNavigate();
   const stock = Number(product.quantity_in_stock ?? 0);
-  const inStock = stock > 0;
+  const stockText = stockLabel(stock);
 
   // Opened from a shared link: there is no page to go back to, so go home.
   const goBack = () => (window.history.state?.idx > 0 ? navigate(-1) : navigate("/"));
@@ -93,8 +95,8 @@ function ProductDetail({ product, category }) {
 
           <p className="product-detail-price">{formatPrice(product.price)}</p>
 
-          <p id="stock-status" className={"mono-xs product-stock " + (inStock ? "text-ok" : "text-danger")}>
-            {inStock ? `In stock: ${stock}` : "Out of stock"}
+          <p id="stock-status" className={"mono-xs product-stock " + stockText.className}>
+            {stockText.text}
           </p>
 
           <AddToCart product={product} stock={stock} />

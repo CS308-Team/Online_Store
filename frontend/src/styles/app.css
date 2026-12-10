@@ -401,3 +401,6 @@ a.cart-line-name:hover { text-decoration: underline; text-underline-offset: 4px;
 .product-form-actions { display: flex; gap: var(--space-3); }
 @media (max-width: 600px) { .product-form-row { grid-template-columns: 1fr; } }
 .product-actions .btn + .btn { margin-left: var(--space-2); }
+
+/* SHOP-366: only a few left */
+.text-low { color: var(--danger); font-weight: 600; }

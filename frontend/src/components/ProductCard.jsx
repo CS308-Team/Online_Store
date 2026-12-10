@@ -1,12 +1,14 @@
 import { Link } from "react-router-dom";
 import { formatPrice } from "../utils/format";
+import { stockLabel } from "../utils/stock";
 import RecordArt from "./RecordArt";
 import StarRating from "./StarRating";
 
 // Product card used in search results and on category pages.
 // Products that are out of stock are still listed, marked "Out of stock".
+// SHOP-366: the number is shown only when few are left ("Only 3 left").
 export default function ProductCard({ product }) {
-  const stock = Number(product.quantity_in_stock ?? 0);
+  const stock = stockLabel(product.quantity_in_stock);
   const reviews = Number(product.review_count ?? 0);
   return (
     <Link to={`/products/${product.id}`} className="card product-card">
@@ -20,9 +22,7 @@ export default function ProductCard({ product }) {
           : <span className="mono-xs product-card-norating">No ratings yet</span>}
         <div className="product-card-meta">
           <span className="product-card-price">{formatPrice(product.price)}</span>
-          {stock > 0
-            ? <span className="mono-xs text-ok">In stock: {stock}</span>
-            : <span className="mono-xs text-danger">Out of stock</span>}
+          <span className={"mono-xs " + stock.className}>{stock.text}</span>
         </div>
       </div>
     </Link>

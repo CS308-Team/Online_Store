@@ -58,8 +58,22 @@ describe("ProductDetailPage", () => {
   it("shows the stock count and an enabled Add to cart when in stock", async () => {
     mockApi({ item: product(5) });
     renderPage();
-    expect(await screen.findByText("In stock: 5")).toBeTruthy();
+    expect(await screen.findByText("Only 5 left")).toBeTruthy();
     expect(screen.getByRole("button", { name: "Add to cart" }).disabled).toBe(false);
+  });
+
+  it("shows only \"In stock\", without the number, when there are plenty (SHOP-366)", async () => {
+    mockApi({ item: product(20) });
+    renderPage();
+    expect(await screen.findByText("In stock")).toBeTruthy();
+    expect(screen.queryByText(/20/)).toBeNull();
+    expect(screen.getByRole("button", { name: "Add to cart" }).disabled).toBe(false);
+  });
+
+  it("shows how many are left when only a few are (SHOP-366)", async () => {
+    mockApi({ item: product(3) });
+    renderPage();
+    expect(await screen.findByText("Only 3 left")).toBeTruthy();
   });
 
   it("shows Out of stock and disables Add to cart when stock is 0", async () => {
@@ -85,7 +99,7 @@ describe("ProductDetailPage", () => {
   it("adds the chosen quantity to the cart", async () => {
     mockApi({ item: product(5) });
     renderPage();
-    await screen.findByText("In stock: 5");
+    await screen.findByText("Only 5 left");
     fireEvent.click(screen.getByRole("button", { name: "Increase quantity" }));
     fireEvent.click(screen.getByRole("button", { name: "Add to cart" }));
     expect(savedCart()).toEqual([{ product_id: 7, quantity: 2 }]);
@@ -97,7 +111,7 @@ describe("ProductDetailPage", () => {
     localStorage.setItem(CART_STORAGE_KEY, JSON.stringify([{ product_id: 3, quantity: 4 }]));
     mockApi({ item: product(5) });
     renderPage();
-    await screen.findByText("In stock: 5");
+    await screen.findByText("Only 5 left");
     expect(screen.getByRole("link", { name: "View cart (4)" })).toBeTruthy();
     fireEvent.click(screen.getByRole("button", { name: "Add to cart" }));
     expect(screen.getByRole("link", { name: "View cart (5)" })).toBeTruthy();
@@ -107,7 +121,7 @@ describe("ProductDetailPage", () => {
     localStorage.setItem(CART_STORAGE_KEY, JSON.stringify([{ product_id: 7, quantity: 3 }]));
     mockApi({ item: product(5) });
     renderPage();
-    await screen.findByText("In stock: 5");
+    await screen.findByText("Only 5 left");
     const input = screen.getByRole("spinbutton", { name: "Quantity" });
     expect(input.max).toBe("2");
     fireEvent.change(input, { target: { value: "9" } });
@@ -121,7 +135,7 @@ describe("ProductDetailPage", () => {
     localStorage.setItem(CART_STORAGE_KEY, JSON.stringify([{ product_id: 7, quantity: 5 }]));
     mockApi({ item: product(5) });
     renderPage();
-    await screen.findByText("In stock: 5");
+    await screen.findByText("Only 5 left");
     expect(screen.getByRole("button", { name: "Add to cart" }).disabled).toBe(true);
     expect(screen.getByText(/All 5 in stock are in your cart/)).toBeTruthy();
     expect(screen.queryByRole("spinbutton")).toBeNull();
