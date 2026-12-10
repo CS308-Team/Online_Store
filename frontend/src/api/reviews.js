@@ -23,6 +23,16 @@ export const createReview = (productId, { rating, comment }, token) =>
     token,
   });
 
+// SHOP-362: PATCH /products/{id}/my-review { comment } → { id, rating, comment, comment_status: "pending" }
+// Adds a comment to the customer's saved rating (also allowed after a rejected comment).
+// 404 no rating yet · 409 a comment is already waiting or published
+export const addComment = (productId, comment, token) =>
+  apiRequest(`/products/${encodeURIComponent(productId)}/my-review`, {
+    method: "PATCH",
+    body: { comment: comment.trim() },
+    token,
+  });
+
 // GET /reviews/pending (product manager) →
 //   [{ id, product_id, product_name, user_name, rating, comment, created_at }]
 export const getPendingReviews = (token) => apiRequest("/reviews/pending", { token });
