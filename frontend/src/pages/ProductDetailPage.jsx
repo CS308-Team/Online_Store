@@ -122,8 +122,9 @@ function ProductDetail({ product, category }) {
 }
 
 // SHOP-115: How many can still be added = stock − what is already in the cart.
+// SHOP-363: the View cart link shows the total number of items in the cart.
 function AddToCart({ product, stock }) {
-  const { addItem, quantityOf } = useCart();
+  const { addItem, quantityOf, count } = useCart();
   const inCart = quantityOf(product.id);
   const canAdd = Math.max(0, stock - inCart);
   const [quantity, setQuantity] = useState(1);
@@ -153,7 +154,7 @@ function AddToCart({ product, stock }) {
       <p id="cart-status" className="mono-xs product-cart-status" role="status">
         {added > 0 && <>Added {added} to your cart · </>}
         {stock > 0 && canAdd === 0 && <>All {stock} in stock are in your cart · </>}
-        {inCart > 0 && <Link to="/cart" className="link-inline">View cart ({inCart})</Link>}
+        {count > 0 && <Link to="/cart" className="link-inline">View cart ({count})</Link>}
       </p>
     </div>
   );
