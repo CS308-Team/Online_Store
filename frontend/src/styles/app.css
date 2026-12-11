@@ -132,6 +132,7 @@ html { scroll-padding-top: 96px; }
 /* ---- Delivery list ---- */
 .table-scroll { overflow-x: auto; }
 .delivery-address { max-width: 240px; }
+.delivery-items { list-style: none; margin: 0; padding: 0; display: grid; gap: var(--space-2); }
 
 /* ---- Invoice ---- */
 .invoice-page { max-width: 820px; }
@@ -275,6 +276,11 @@ a.cart-line-name:hover { text-decoration: underline; text-underline-offset: 4px;
 .review-form { padding: var(--space-5); display: flex; flex-direction: column; gap: var(--space-4); align-items: flex-start; margin-bottom: var(--space-6); }
 .review-form .field { width: 100%; }
 .review-form-title { margin: 0; font-size: var(--text-lg); }
+/* SHOP-362: rating and comment are two separate cards, side by side on wide screens */
+.review-parts { display: grid; grid-template-columns: repeat(auto-fit, minmax(260px, 1fr)); gap: var(--space-4); margin-bottom: var(--space-6); align-items: start; }
+.review-part { padding: var(--space-5); display: flex; flex-direction: column; gap: var(--space-3); align-items: flex-start; }
+.review-part .field { width: 100%; }
+.review-part .textarea:disabled { opacity: .55; cursor: not-allowed; }
 .review-mine { padding: var(--space-5); display: flex; flex-direction: column; gap: var(--space-2); margin-bottom: var(--space-6); }
 .review-mine-comment { margin: 0; font-style: italic; }
 .review-mine-status { margin: 0; color: var(--lime-text); font-weight: 500; }
@@ -401,3 +407,6 @@ a.cart-line-name:hover { text-decoration: underline; text-underline-offset: 4px;
 .product-form-actions { display: flex; gap: var(--space-3); }
 @media (max-width: 600px) { .product-form-row { grid-template-columns: 1fr; } }
 .product-actions .btn + .btn { margin-left: var(--space-2); }
+
+/* SHOP-366: only a few left */
+.text-low { color: var(--danger); font-weight: 600; }

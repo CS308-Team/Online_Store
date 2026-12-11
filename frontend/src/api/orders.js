@@ -1,15 +1,9 @@
 import { apiRequest } from "./client";
 
-// GET /deliveries (product manager only). One row per ordered product:
-// { id, order_id, user_id, product_id, quantity, total_price, address, completed, status }
-// The page uses customer_id and delivery_address, so the backend names are mapped here.
-const toDelivery = (d) => ({
-  ...d,
-  customer_id: d.customer_id ?? d.user_id,
-  delivery_address: d.delivery_address ?? d.address,
-});
-
-export const getDeliveries = async (token) => (await apiRequest("/deliveries", { token })).map(toDelivery);
+// SHOP-365: GET /deliveries/orders (product manager only, backend SHOP-364). One entry per order:
+// { order_id, status, created_at, delivered_at, total_price, customer_id, customer_name,
+//   address, completed, items: [{ product_id, product_name, quantity, total_price }] }
+export const getDeliveryOrders = (token) => apiRequest("/deliveries/orders", { token });
 
 // GET /orders/{id}/invoice (only the customer who placed the order):
 // { order_id, created_at, status, total_price, card_last4, delivery_address,
