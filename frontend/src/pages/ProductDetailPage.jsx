@@ -63,6 +63,7 @@ function ProductDetail({ product, category }) {
   const goBack = () => (window.history.state?.idx > 0 ? navigate(-1) : navigate("/"));
 
   const specs = [
+    ["Product ID", product.id], // SHOP-367: requirement 9 lists the ID as a product property
     ["Category", category],
     ["Model", product.model],
     ["Serial number", product.serial_number],

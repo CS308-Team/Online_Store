@@ -52,6 +52,9 @@ describe("ProductDetailPage", () => {
       expect(screen.getByText(text)).toBeTruthy();
     }
     expect(screen.getAllByText("Turntables").length).toBeGreaterThan(0); // category name, not id
+    // SHOP-367: the product ID is shown in Details
+    const idRow = screen.getByText("Product ID").closest(".spec-row");
+    expect(idRow.querySelector("dd").textContent).toBe("7");
     expect(screen.getByText("₺249.99")).toBeTruthy();
   });
 
