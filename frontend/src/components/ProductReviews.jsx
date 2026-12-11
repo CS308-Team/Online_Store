@@ -72,7 +72,7 @@ export default function ProductReviews({ productId }) {
           {reviews.map((r) => (
             <li key={r.id} className="review-item">
               <div className="review-item-head">
-                <StarRating value={r.rating} />
+                {r.rating != null && <StarRating value={r.rating} />}
                 <span className="review-author">{r.user_name}</span>
                 {formatDate(r.created_at) && <span className="mono-xs">{formatDate(r.created_at)}</span>}
               </div>

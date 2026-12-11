@@ -8,9 +8,9 @@ const MAX_COMMENT = 1000; // same limit as the backend (ReviewRequest)
 
 // SHOP-183/184, SHOP-362: The review area on the product page.
 // Requirement 5: a rating counts right away, a comment waits for a product manager.
-// So they are two separate parts with their own buttons:
+// So they are two separate parts with their own buttons, and either can come first:
 //   1. Your rating  — stars + "Save rating"  (POST /products/{id}/reviews)
-//   2. Your comment — text + "Send comment" (PATCH /products/{id}/my-review), after the rating
+//   2. Your comment — text + "Send comment" (PATCH /products/{id}/my-review)
 // Only a customer who received the product (GET /my-review → delivered) can use them.
 export default function ReviewForm({ productId, onReviewed }) {
   const { auth, logout } = useAuth();
@@ -83,8 +83,8 @@ function RatingPart({ productId, token, review, onSaved, onAlreadyReviewed, onUn
   const [error, setError] = useState("");
   const [sending, setSending] = useState(false);
 
-  // Already rated: show it (a rating is given once)
-  if (review) {
+  // Already rated: show it (a rating is given once). A review with only a comment can still be rated.
+  if (review?.rating) {
     return (
       <div className="card review-part" role="status">
         <span className="mono-xs">Your rating</span>
@@ -106,7 +106,14 @@ function RatingPart({ productId, token, review, onSaved, onAlreadyReviewed, onUn
     setSending(true);
     try {
       const saved = await createReview(productId, { rating }, token);
-      onSaved({ id: saved.id, rating: saved.rating ?? rating, comment: null, comment_status: null, justRated: true });
+      onSaved({
+        ...(review ?? {}),            // keeps a comment written before the rating
+        id: saved.id,
+        rating: saved.rating ?? rating,
+        comment: review?.comment ?? null,
+        comment_status: saved.comment_status ?? review?.comment_status ?? null,
+        justRated: true,
+      });
     } catch (err) {
       setSending(false);
       if (err.status === 401) return onUnauthorized();
@@ -128,7 +135,7 @@ function RatingPart({ productId, token, review, onSaved, onAlreadyReviewed, onUn
   );
 }
 
-// Part 2: the comment. Belongs to the rating, so it opens after the rating is saved.
+// Part 2: the comment. Can be written before or after the rating.
 // A product manager approves it before it appears on the page.
 function CommentPart({ productId, token, review, onSaved, onOutdated, onUnauthorized }) {
   const [comment, setComment] = useState("");
@@ -153,7 +160,6 @@ function CommentPart({ productId, token, review, onSaved, onOutdated, onUnauthor
     );
   }
 
-  const canComment = Boolean(review);   // no rating yet → the comment box waits
   const submit = async (e) => {
     e.preventDefault();
     if (!comment.trim()) {
@@ -164,12 +170,20 @@ function CommentPart({ productId, token, review, onSaved, onOutdated, onUnauthor
     setSending(true);
     try {
       const saved = await addComment(productId, comment, token);
-      onSaved({ ...review, comment: comment.trim(), comment_status: saved.comment_status ?? "pending", justCommented: true });
+      onSaved({
+        ...(review ?? {}),
+        id: saved.id ?? review?.id,
+        rating: review?.rating ?? saved.rating ?? null,
+        comment: comment.trim(),
+        comment_status: saved.comment_status ?? "pending",
+        justCommented: true,
+      });
     } catch (err) {
       setSending(false);
       if (err.status === 401) return onUnauthorized();
       if (err.status === 404 || err.status === 409) return onOutdated(); // the review changed elsewhere: reload shows it
-      if (err.status === 405) setError("Comments can't be added to a saved rating yet. Please try again later.");
+      if (err.status === 403) setError("You can only comment on products that were delivered to you.");
+      else if (err.status === 405) setError("Comments can't be added to a saved rating yet. Please try again later.");
       else if (err.status === 0) setError(err.message);
       else setError("Couldn't send your comment. Please try again.");
     }
@@ -192,16 +206,13 @@ function CommentPart({ productId, token, review, onSaved, onOutdated, onUnauthor
           onChange={(e) => { setComment(e.target.value); setError(""); }}
           placeholder="What did you like or dislike?"
           aria-describedby="review-comment-help"
-          disabled={!canComment}
         />
         <span id="review-comment-help" className="mono-xs">
-          {canComment
-            ? `${comment.length}/${MAX_COMMENT} · A product manager checks comments before they appear.`
-            : "Save your rating first, then you can write a comment."}
+          {`${comment.length}/${MAX_COMMENT} · A product manager checks comments before they appear.`}
         </span>
       </div>
       {error && <p className="field-error" role="alert">{error}</p>}
-      <button type="submit" className="btn btn-ghost" disabled={!canComment || sending}>
+      <button type="submit" className="btn btn-ghost" disabled={sending}>
         {sending ? "Sending…" : "Send comment"}
       </button>
     </form>

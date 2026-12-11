@@ -246,7 +246,7 @@ DEFAULT_ORDER = "products.id ASC"
 # SHOP-164: her ürünün ortalama puanı ve değerlendirme sayısı.
 
 RATING_JOIN = (
-    "LEFT JOIN (SELECT product_id, AVG(rating) AS average_rating, COUNT(*) AS review_count "
+    "LEFT JOIN (SELECT product_id, AVG(rating) AS average_rating, COUNT(rating) AS review_count "
     "FROM reviews GROUP BY product_id) AS ratings ON ratings.product_id = products.id "
 )
 RATING_COLUMNS = (
@@ -825,10 +825,16 @@ def create_review(product_id: int, data: ReviewRequest,
             if not has_delivered(cursor, current_user["id"], product_id):
                 raise HTTPException(status_code=403,
                                     detail="You can only review products delivered to you")
-            cursor.execute("SELECT id FROM reviews WHERE user_id = %s AND product_id = %s",
+            cursor.execute("SELECT id, rating, comment_status FROM reviews WHERE user_id = %s AND product_id = %s",
                            (current_user["id"], product_id))
-            if cursor.fetchone() is not None:
+            existing = cursor.fetchone()
+            if existing is not None and existing["rating"] is not None:
                 raise HTTPException(status_code=409, detail="You have already reviewed this product")
+            if existing is not None:
+                # the customer commented first (no rating yet): add the rating to that review
+                cursor.execute("UPDATE reviews SET rating = %s WHERE id = %s", (data.rating, existing["id"]))
+                connection.commit()
+                return {"id": existing["id"], "rating": data.rating, "comment_status": existing["comment_status"]}
             cursor.execute(
                 "INSERT INTO reviews (user_id, product_id, rating, comment, comment_status) "
                 "VALUES (%s, %s, %s, %s, %s)",
@@ -849,7 +855,7 @@ def list_reviews(product_id: int):
             if cursor.fetchone() is None:
                 raise HTTPException(status_code=404, detail="Product not found")
             cursor.execute(
-                "SELECT AVG(rating) AS average, COUNT(*) AS count "
+                "SELECT AVG(rating) AS average, COUNT(rating) AS count "   # a comment without a rating is not counted
                 "FROM reviews WHERE product_id = %s",
                 (product_id,),
             )
@@ -889,10 +895,10 @@ def my_review(product_id: int, current_user: dict = Depends(require_role(CUSTOME
 @app.patch("/products/{product_id:int}/my-review")
 def add_comment(product_id: int, data: CommentRequest,
                 current_user: dict = Depends(require_role(CUSTOMER))):
-    """SHOP-361: rating and comment are separate. The customer first saves a rating
-    (POST /products/{id}/reviews), then adds a comment to it here.
+    """SHOP-361: rating and comment are separate, and either can come first.
     The comment waits for a product manager (comment_status = 'pending').
-    A new comment is allowed when there is none yet or the last one was rejected."""
+    A new comment is allowed when there is none yet or the last one was rejected.
+    Without a saved review, the comment starts a new review with no rating (rating = NULL)."""
     comment = data.comment.strip()
     if not comment:
         raise HTTPException(status_code=422, detail="Comment cannot be empty")
@@ -905,13 +911,23 @@ def add_comment(product_id: int, data: CommentRequest,
             )
             review = cursor.fetchone()
             if review is None:
-                raise HTTPException(status_code=404, detail="Rate this product before writing a comment")
-            if review["comment_status"] in ("pending", "approved"):
+                # comment before any rating: only for products delivered to this customer
+                if not has_delivered(cursor, current_user["id"], product_id):
+                    raise HTTPException(status_code=403,
+                                        detail="You can only comment on products delivered to you")
+                cursor.execute(
+                    "INSERT INTO reviews (user_id, product_id, rating, comment, comment_status) "
+                    "VALUES (%s, %s, NULL, %s, 'pending')",
+                    (current_user["id"], product_id, comment),
+                )
+                review = {"id": cursor.lastrowid, "rating": None}
+            elif review["comment_status"] in ("pending", "approved"):
                 raise HTTPException(status_code=409, detail="You have already commented on this product")
-            cursor.execute(
-                "UPDATE reviews SET comment = %s, comment_status = 'pending' WHERE id = %s",
-                (comment, review["id"]),
-            )
+            else:
+                cursor.execute(
+                    "UPDATE reviews SET comment = %s, comment_status = 'pending' WHERE id = %s",
+                    (comment, review["id"]),
+                )
         connection.commit()
     finally:
         connection.close()

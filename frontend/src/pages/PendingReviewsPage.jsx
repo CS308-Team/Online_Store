@@ -89,7 +89,7 @@ export default function PendingReviewsPage() {
             <li key={r.id} className="card pending-item">
               <div className="pending-item-head">
                 <Link to={`/products/${r.product_id}`} className="pending-product">{r.product_name ?? `Product #${r.product_id}`}</Link>
-                <StarRating value={r.rating} />
+                {r.rating != null ? <StarRating value={r.rating} /> : <span className="mono-xs">No rating</span>}
               </div>
               <p className="pending-comment">“{r.comment}”</p>
               <div className="pending-item-foot">
