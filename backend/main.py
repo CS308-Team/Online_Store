@@ -180,6 +180,10 @@ class ReviewRequest(BaseModel):
     rating: int = Field(ge=1, le=5)
     comment: str | None = Field(default=None, max_length=1000)
 
+class CommentRequest(BaseModel):
+    # SHOP-361: a comment added later to a saved rating
+    comment: str = Field(min_length=1, max_length=1000)
+
 class ModerateRequest(BaseModel):
     action: Literal["approve", "reject"]
 
@@ -881,6 +885,37 @@ def my_review(product_id: int, current_user: dict = Depends(require_role(CUSTOME
     finally:
         connection.close()
     return {"delivered": delivered, "review": review}
+
+@app.patch("/products/{product_id:int}/my-review")
+def add_comment(product_id: int, data: CommentRequest,
+                current_user: dict = Depends(require_role(CUSTOMER))):
+    """SHOP-361: rating and comment are separate. The customer first saves a rating
+    (POST /products/{id}/reviews), then adds a comment to it here.
+    The comment waits for a product manager (comment_status = 'pending').
+    A new comment is allowed when there is none yet or the last one was rejected."""
+    comment = data.comment.strip()
+    if not comment:
+        raise HTTPException(status_code=422, detail="Comment cannot be empty")
+    connection = get_connection()
+    try:
+        with connection.cursor() as cursor:
+            cursor.execute(
+                "SELECT id, rating, comment_status FROM reviews WHERE user_id = %s AND product_id = %s",
+                (current_user["id"], product_id),
+            )
+            review = cursor.fetchone()
+            if review is None:
+                raise HTTPException(status_code=404, detail="Rate this product before writing a comment")
+            if review["comment_status"] in ("pending", "approved"):
+                raise HTTPException(status_code=409, detail="You have already commented on this product")
+            cursor.execute(
+                "UPDATE reviews SET comment = %s, comment_status = 'pending' WHERE id = %s",
+                (comment, review["id"]),
+            )
+        connection.commit()
+    finally:
+        connection.close()
+    return {"id": review["id"], "rating": review["rating"], "comment": comment, "comment_status": "pending"}
 
 @app.get("/reviews/pending/count")
 def count_pending_reviews(current_user: dict = Depends(require_role(PRODUCT_MANAGER))):
