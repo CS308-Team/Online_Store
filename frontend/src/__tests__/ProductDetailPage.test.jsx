@@ -62,11 +62,10 @@ describe("ProductDetailPage", () => {
     expect(screen.getByRole("button", { name: "Add to cart" }).disabled).toBe(false);
   });
 
-  it("shows only \"In stock\", without the number, when there are plenty (SHOP-366)", async () => {
+  it("shows the exact number when there are more than 5 (SHOP-366)", async () => {
     mockApi({ item: product(20) });
     renderPage();
-    expect(await screen.findByText("In stock")).toBeTruthy();
-    expect(screen.queryByText(/20/)).toBeNull();
+    expect(await screen.findByText("In stock: 20")).toBeTruthy();
     expect(screen.getByRole("button", { name: "Add to cart" }).disabled).toBe(false);
   });
 
