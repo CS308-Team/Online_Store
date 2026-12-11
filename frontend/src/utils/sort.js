@@ -2,7 +2,8 @@
 // Values must match the backend's SORT_OPTIONS exactly (lowercase).
 // Empty value = no sort parameter, products come in id order.
 export const SORT_OPTIONS = [
-  { value: "", label: "Featured" },
+  { value: "", label: "Default" },
+  { value: "newest", label: "Newest first" },
   { value: "price_asc", label: "Price: low to high" },
   { value: "price_desc", label: "Price: high to low" },
   { value: "popularity", label: "Most popular" },
