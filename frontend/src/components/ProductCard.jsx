@@ -6,7 +6,7 @@ import StarRating from "./StarRating";
 
 // Product card used in search results and on category pages.
 // Products that are out of stock are still listed, marked "Out of stock".
-// SHOP-366: the number is shown only when few are left ("Only 3 left").
+// SHOP-366: "Out of stock", "Only 3 left" or "In stock: 20".
 export default function ProductCard({ product }) {
   const stock = stockLabel(product.quantity_in_stock);
   const reviews = Number(product.review_count ?? 0);

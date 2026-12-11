@@ -14,7 +14,7 @@ import { stockLabel } from "../utils/stock";
 // SHOP-100: Product detail page with all product properties.
 // SHOP-101: Stock count, "Out of stock" label, Add to cart disabled when stock is 0.
 // SHOP-115: Add to cart with a quantity; the cart can never hold more than the stock.
-// SHOP-366: the stock number is shown only when few are left ("Only 3 left").
+// SHOP-366: "Out of stock", "Only 3 left" or "In stock: 20".
 export default function ProductDetailPage() {
   const { id } = useParams();
   const [state, setState] = useState({ id: null, product: null, category: "", error: null });
@@ -63,6 +63,7 @@ function ProductDetail({ product, category }) {
   const goBack = () => (window.history.state?.idx > 0 ? navigate(-1) : navigate("/"));
 
   const specs = [
+    ["Product ID", product.id], // SHOP-367: requirement 9 lists the ID as a product property
     ["Category", category],
     ["Model", product.model],
     ["Serial number", product.serial_number],
