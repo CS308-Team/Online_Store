@@ -132,6 +132,7 @@ html { scroll-padding-top: 96px; }
 /* ---- Delivery list ---- */
 .table-scroll { overflow-x: auto; }
 .delivery-address { max-width: 240px; }
+.delivery-items { list-style: none; margin: 0; padding: 0; display: grid; gap: var(--space-2); }
 
 /* ---- Invoice ---- */
 .invoice-page { max-width: 820px; }
