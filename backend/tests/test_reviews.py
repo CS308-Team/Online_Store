@@ -231,3 +231,60 @@ def test_product_manager_gets_pending_count(monkeypatch):
 
 def test_customer_cannot_see_pending_count():
     assert client.get("/reviews/pending/count", headers=customer()).status_code == 403
+
+
+# ---- PATCH /products/{id}/my-review (SHOP-361: comment added after the rating) ----
+
+def test_comment_without_token_returns_401():
+    assert client.patch("/products/3/my-review", json={"comment": "Nice"}).status_code == 401
+
+
+def test_product_manager_cannot_comment():
+    response = client.patch("/products/3/my-review", json={"comment": "Nice"}, headers=product_manager())
+    assert response.status_code == 403
+
+
+def test_empty_comment_returns_422(monkeypatch):
+    use_fake_db(monkeypatch, [])
+    response = client.patch("/products/3/my-review", json={"comment": "   "}, headers=customer())
+    assert response.status_code == 422
+
+
+def test_too_long_comment_returns_422():
+    response = client.patch("/products/3/my-review", json={"comment": "x" * 1001}, headers=customer())
+    assert response.status_code == 422
+
+
+def test_comment_before_rating_returns_404(monkeypatch):
+    cursor, connection = use_fake_db(monkeypatch, [None])
+    response = client.patch("/products/3/my-review", json={"comment": "Nice"}, headers=customer())
+    assert response.status_code == 404
+    assert connection.committed is False
+
+
+def test_comment_added_to_rating_waits_for_approval(monkeypatch):
+    cursor, connection = use_fake_db(monkeypatch, [{"id": 9, "rating": 4, "comment_status": None}])
+    response = client.patch("/products/3/my-review", json={"comment": "  Lovely record  "}, headers=customer(5))
+    assert response.status_code == 200
+    assert response.json() == {"id": 9, "rating": 4, "comment": "Lovely record", "comment_status": "pending"}
+    assert cursor.queries[0][1] == (5, 3)
+    update, params = cursor.queries[1]
+    assert update.startswith("UPDATE reviews SET comment")
+    assert params == ("Lovely record", 9)
+    assert connection.committed is True
+
+
+def test_second_comment_returns_409(monkeypatch):
+    for status in ("pending", "approved"):
+        cursor, connection = use_fake_db(monkeypatch, [{"id": 9, "rating": 4, "comment_status": status}])
+        response = client.patch("/products/3/my-review", json={"comment": "Again"}, headers=customer())
+        assert response.status_code == 409
+        assert connection.committed is False
+
+
+def test_new_comment_allowed_after_rejected_one(monkeypatch):
+    cursor, connection = use_fake_db(monkeypatch, [{"id": 9, "rating": 2, "comment_status": "rejected"}])
+    response = client.patch("/products/3/my-review", json={"comment": "Second try"}, headers=customer())
+    assert response.status_code == 200
+    assert response.json()["comment_status"] == "pending"
+    assert connection.committed is True
