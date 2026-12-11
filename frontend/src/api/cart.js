@@ -10,9 +10,14 @@ import { apiRequest } from "./client";
 // Returns the merged items, or null when the backend has no merge endpoint yet
 // (404, 405 or 501) or answers in a shape the cart does not know. In that case
 // the cart simply stays on this device instead of being emptied.
+//
+// SHOP-358: the login page waits for this request, so it gives up after
+// MERGE_TIMEOUT_MS. A timeout is handled like any other failed merge.
+export const MERGE_TIMEOUT_MS = 10000;
+
 export async function mergeGuestCart(items, token) {
   try {
-    const data = await apiRequest("/cart/merge", { method: "POST", body: { items }, token });
+    const data = await apiRequest("/cart/merge", { method: "POST", body: { items }, token, timeout: MERGE_TIMEOUT_MS });
     return normalizeCart(data);
   } catch (err) {
     if ([404, 405, 501].includes(err.status)) return null;
