@@ -21,7 +21,8 @@ export async function mergeGuestCart(items, token) {
 }
 
 // Keeps only well-formed rows so a surprising response cannot break the cart.
-// Returns null when the response holds no cart list at all.
+// Returns null when the response holds no cart list at all, or (SHOP-359) when
+// it has rows but none of them can be read. An empty list is a real empty cart.
 export function normalizeCart(data) {
   const rows = Array.isArray(data) ? data
     : Array.isArray(data?.cart) ? data.cart
@@ -39,5 +40,6 @@ export function normalizeCart(data) {
     seen.add(productId);
     items.push({ product_id: productId, quantity });
   }
+  if (rows.length > 0 && items.length === 0) return null;
   return items;
 }

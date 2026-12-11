@@ -76,6 +76,10 @@ describe("normalizeCart", () => {
     expect(normalizeCart(null)).toBeNull();
     expect(normalizeCart({ status: "ok" })).toBeNull();
   });
+  it("returns null when every row has an unexpected shape (SHOP-359)", () => {
+    expect(normalizeCart({ cart: [{ productId: 3, qty: 1 }] })).toBeNull();
+    expect(normalizeCart([null, { product_id: 0, quantity: 1 }])).toBeNull();
+  });
 });
 
 describe("mergeGuestCart", () => {
@@ -135,6 +139,15 @@ describe("login with a guest cart", () => {
 
     expect(await screen.findByText("cart page")).toBeTruthy();
     expect(savedCart()).toEqual([{ product_id: 1, quantity: 2 }]);
+  });
+
+  it("keeps the cart when no row of the merge answer can be read (SHOP-359)", async () => {
+    saveCart([{ product_id: 1, quantity: 1 }, { product_id: 2, quantity: 2 }]);
+    mockApi({ mergeReply: json(200, { cart: [{ productId: 3, qty: 1 }] }) });
+    renderLogin();
+
+    expect(await screen.findByText("cart page")).toBeTruthy();
+    expect(savedCart()).toEqual([{ product_id: 1, quantity: 1 }, { product_id: 2, quantity: 2 }]);
   });
 
   it("keeps the cart on this device when the merge endpoint does not exist yet", async () => {
