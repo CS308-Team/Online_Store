@@ -90,7 +90,7 @@ CREATE TABLE reviews (
     id             INT AUTO_INCREMENT PRIMARY KEY,
     user_id        INT NOT NULL,
     product_id     INT NOT NULL,
-    rating         TINYINT NOT NULL CHECK (rating BETWEEN 1 AND 5),
+    rating         TINYINT NULL CHECK (rating BETWEEN 1 AND 5),  -- NULL: a comment without a rating yet
     comment        TEXT NULL,
     comment_status VARCHAR(20) NULL,  -- NULL (yorum yok) | 'pending' | 'approved' | 'rejected'
     created_at     DATETIME NOT NULL DEFAULT CURRENT_TIMESTAMP,
