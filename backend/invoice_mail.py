@@ -118,7 +118,30 @@ def send_invoice_email(invoice: dict, pdf_bytes: bytes) -> None:
         subtype="pdf",
         filename=f"invoice_{invoice['order_id']}.pdf",
     )
+    send_message(message, settings)
 
+
+def send_discount_email(customer: dict, products: list[dict]) -> None:
+    """SHOP-279 (story SHOP-258): one e-mail per customer listing the wish list products that got cheaper.
+    products: dicts with name, old_price, new_price. Raises on any SMTP error, like the invoice e-mail."""
+    settings = smtp_settings()
+    lines = "\n".join(f"- {p['name']}: {money(p['new_price'])} (was {money(p['old_price'])})"
+                      for p in products)
+
+    message = EmailMessage()
+    message["From"] = settings["sender"]
+    message["To"] = customer["email"]
+    message["Subject"] = "A product in your wish list is now cheaper"
+    message.set_content(
+        f"Hello {customer['name']},\n\n"
+        "Good news, these products in your wish list are discounted:\n\n"
+        f"{lines}\n\n"
+        f"{STORE_NAME}"
+    )
+    send_message(message, settings)
+
+
+def send_message(message: EmailMessage, settings: dict) -> None:
     # local_hostname: smtplib otherwise greets the server with the computer's name, and a name
     # with non-ASCII letters (e.g. "AnılYolcuPC") makes it crash before anything is sent.
     with smtplib.SMTP(settings["host"], settings["port"], local_hostname="localhost",

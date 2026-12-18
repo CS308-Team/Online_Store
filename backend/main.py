@@ -9,11 +9,11 @@ import bcrypt
 import jwt
 from dotenv import load_dotenv
 from pydantic import BaseModel, EmailStr, Field
-from fastapi import Depends, FastAPI, HTTPException, Query, Response
+from fastapi import BackgroundTasks, Depends, FastAPI, HTTPException, Query, Response
 from fastapi.security import HTTPAuthorizationCredentials, HTTPBearer
 from typing import Literal
 
-from invoice_mail import build_invoice_pdf, send_invoice_email
+from invoice_mail import build_invoice_pdf, money, send_discount_email, send_invoice_email
 
 load_dotenv()
 
@@ -1062,14 +1062,15 @@ def half_of(price: Decimal) -> Decimal:
 # order_items.unit_price use the discounted price, and a refund after the campaign
 # returns what was paid (requirement 16).
 @app.post("/products/discount")
-def apply_discount(data: DiscountRequest, current_user: dict = Depends(require_role(SALES_MANAGER))):
+def apply_discount(data: DiscountRequest, background_tasks: BackgroundTasks,
+                   current_user: dict = Depends(require_role(SALES_MANAGER))):
     product_ids = sorted(set(data.product_ids))  # same order every time, so two requests cannot deadlock
     placeholders = ", ".join(["%s"] * len(product_ids))
     connection = get_connection()
     try:
         with connection.cursor() as cursor:
             cursor.execute(
-                f"SELECT id, price, original_price FROM products WHERE id IN ({placeholders}) "
+                f"SELECT id, name, price, original_price, is_active FROM products WHERE id IN ({placeholders}) "
                 "ORDER BY id FOR UPDATE",
                 product_ids,
             )
@@ -1082,6 +1083,7 @@ def apply_discount(data: DiscountRequest, current_user: dict = Depends(require_r
                 raise HTTPException(status_code=400, detail=f"Products without a price: {unpriced}")
 
             results = []
+            notification_ids = []
             for product in products:
                 # Always from the price before any discount: 20% then 10% means 10% off, not 28%
                 base = product["original_price"] if product["original_price"] is not None else product["price"]
@@ -1096,13 +1098,122 @@ def apply_discount(data: DiscountRequest, current_user: dict = Depends(require_r
                     "UPDATE products SET price = %s, original_price = %s, discount_rate = %s WHERE id = %s",
                     (new_price, original_price, data.rate, product["id"]),
                 )
+                new_ids = notify_wish_lists(cursor, product, new_price, data.rate)
+                notification_ids += new_ids
                 results.append({"product_id": product["id"], "old_price": product["price"],
                                 "new_price": new_price, "original_price": original_price,
-                                "discount_rate": data.rate})
+                                "discount_rate": data.rate, "notified_users": len(new_ids)})
             connection.commit()
-            return results
     finally:
         connection.close()
+    # SHOP-279: after the commit and after the response, so a failed e-mail cannot undo the discount
+    if notification_ids:
+        background_tasks.add_task(email_discount_notifications, notification_ids)
+    return results
+
+
+def notify_wish_lists(cursor, product: dict, new_price: Decimal, rate: Decimal) -> list[int]:
+    """SHOP-278 (story SHOP-258): requirement 11, one notification for every user whose wish list
+    has the product. Only when the price went down ("so that I can buy it cheaper"): ending a
+    discount or making it smaller sends nothing, and neither does a deactivated product."""
+    if new_price >= product["price"] or not product["is_active"]:
+        return []
+    message = (f"{product['name']} in your wish list is now {rate.normalize():f}% off: "
+               f"{money(new_price)} (was {money(product['price'])})")
+    cursor.execute("SELECT user_id FROM wishlist_items WHERE product_id = %s ORDER BY user_id",
+                   (product["id"],))
+    ids = []
+    for row in cursor.fetchall():
+        cursor.execute(
+            "INSERT INTO notifications (user_id, product_id, message, old_price, new_price) "
+            "VALUES (%s, %s, %s, %s, %s)",
+            (row["user_id"], product["id"], message, product["price"], new_price),
+        )
+        ids.append(cursor.lastrowid)
+    return ids
+
+
+def email_discount_notifications(notification_ids: list[int]) -> None:
+    """SHOP-279: one e-mail per user for the products of one discount. Runs in the background;
+    a failure is only logged, the discount and the notifications stay."""
+    placeholders = ", ".join(["%s"] * len(notification_ids))
+    try:
+        connection = get_connection()
+        try:
+            with connection.cursor() as cursor:
+                cursor.execute(
+                    "SELECT notifications.id, notifications.user_id, notifications.old_price, "
+                    "notifications.new_price, products.name, users.name AS customer_name, users.email "
+                    "FROM notifications JOIN products ON notifications.product_id = products.id "
+                    "JOIN users ON notifications.user_id = users.id "
+                    f"WHERE notifications.id IN ({placeholders}) ORDER BY notifications.user_id, notifications.id",
+                    notification_ids,
+                )
+                by_user = {}
+                for row in cursor.fetchall():
+                    by_user.setdefault(row["user_id"], []).append(row)
+                for user_id, rows in by_user.items():
+                    try:
+                        send_discount_email({"name": rows[0]["customer_name"], "email": rows[0]["email"]}, rows)
+                    except Exception:
+                        logger.exception("Discount e-mail to user %s failed; the notification is kept", user_id)
+                        continue
+                    sent = [row["id"] for row in rows]
+                    cursor.execute(
+                        f"UPDATE notifications SET email_sent = TRUE WHERE id IN ({', '.join(['%s'] * len(sent))})",
+                        sent,
+                    )
+                    connection.commit()
+        finally:
+            connection.close()
+    except Exception:
+        logger.exception("Discount e-mails could not be sent")
+
+
+# SHOP-278: the logged-in user's own notifications, newest first (header list, SHOP-277)
+@app.get("/notifications")
+def list_notifications(current_user: dict = Depends(get_current_user)):
+    connection = get_connection()
+    try:
+        with connection.cursor() as cursor:
+            cursor.execute(
+                "SELECT id, product_id, message, old_price, new_price, is_read, created_at "
+                "FROM notifications WHERE user_id = %s ORDER BY id DESC",
+                (current_user["id"],),
+            )
+            return cursor.fetchall()
+    finally:
+        connection.close()
+
+
+# SHOP-278: number on the header badge
+@app.get("/notifications/unread/count")
+def count_unread_notifications(current_user: dict = Depends(get_current_user)):
+    connection = get_connection()
+    try:
+        with connection.cursor() as cursor:
+            cursor.execute("SELECT COUNT(*) AS unread FROM notifications WHERE user_id = %s AND is_read = FALSE",
+                           (current_user["id"],))
+            return cursor.fetchone()
+    finally:
+        connection.close()
+
+
+# SHOP-278: mark one notification as read. Someone else's notification answers 404, as if it did not exist.
+@app.patch("/notifications/{notification_id:int}/read")
+def mark_notification_read(notification_id: int, current_user: dict = Depends(get_current_user)):
+    connection = get_connection()
+    try:
+        with connection.cursor() as cursor:
+            cursor.execute("SELECT id FROM notifications WHERE id = %s AND user_id = %s",
+                           (notification_id, current_user["id"]))
+            if cursor.fetchone() is None:
+                raise HTTPException(status_code=404, detail="Notification not found")
+            cursor.execute("UPDATE notifications SET is_read = TRUE WHERE id = %s", (notification_id,))
+            connection.commit()
+    finally:
+        connection.close()
+    return {"id": notification_id, "is_read": True}
 
 
 def product_cost(data: ProductRequest, price: Decimal | None) -> Decimal | None:
