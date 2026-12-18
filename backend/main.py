@@ -80,6 +80,12 @@ class StockQuantity(BaseModel):
 class PriceRequest(BaseModel):
     price: Decimal = Field(gt=0, max_digits=10, decimal_places=2)
 
+# SHOP-271, SHOP-272: the products and the discount percent. 0 ends the discount;
+# 100 is not allowed, a product is never free (the price stays above 0).
+class DiscountRequest(BaseModel):
+    product_ids: list[int] = Field(min_length=1)
+    rate: Decimal = Field(ge=0, lt=100, max_digits=5, decimal_places=2)
+
 # SHOP-229: requirement 9 fields plus category and cost. Lengths follow the products table.
 # SHOP-255: no price here, requirement 11 gives the price to the sales manager (PATCH .../price).
 class ProductRequest(BaseModel):
@@ -1030,17 +1036,73 @@ def price_update(product_id: int, data: PriceRequest,
             product = cursor.fetchone()
             if product is None:
                 raise HTTPException(status_code=404, detail="Product not found")
-            # SHOP-227: a product added without a cost gets 50% of its first price
-            cursor.execute("UPDATE products SET price = %s, cost = COALESCE(cost, %s) WHERE id = %s",
-                           (data.price, half_of(data.price), product_id))
+            # SHOP-227: a product added without a cost gets 50% of its first price.
+            # SHOP-256: a new price ends a running discount, the typed price is what customers pay.
+            cursor.execute(
+                "UPDATE products SET price = %s, cost = COALESCE(cost, %s), "
+                "original_price = NULL, discount_rate = 0 WHERE id = %s",
+                (data.price, half_of(data.price), product_id),
+            )
             connection.commit()
             return {"product_id": product_id, "old_price": product["price"], "new_price": data.price}
     finally:
         connection.close()
 
 
+def to_cents(amount: Decimal) -> Decimal:
+    return amount.quantize(Decimal("0.01"), rounding=ROUND_HALF_UP)
+
+
 def half_of(price: Decimal) -> Decimal:
-    return (price * Decimal("0.5")).quantize(Decimal("0.01"), rounding=ROUND_HALF_UP)
+    return to_cents(price * Decimal("0.5"))
+
+
+# SHOP-271 (story SHOP-256): requirement 11, the sales manager gives the products and the rate,
+# the system sets the new price. price stays what customers pay, so carts, orders and
+# order_items.unit_price use the discounted price, and a refund after the campaign
+# returns what was paid (requirement 16).
+@app.post("/products/discount")
+def apply_discount(data: DiscountRequest, current_user: dict = Depends(require_role(SALES_MANAGER))):
+    product_ids = sorted(set(data.product_ids))  # same order every time, so two requests cannot deadlock
+    placeholders = ", ".join(["%s"] * len(product_ids))
+    connection = get_connection()
+    try:
+        with connection.cursor() as cursor:
+            cursor.execute(
+                f"SELECT id, price, original_price FROM products WHERE id IN ({placeholders}) "
+                "ORDER BY id FOR UPDATE",
+                product_ids,
+            )
+            products = cursor.fetchall()
+            missing = sorted(set(product_ids) - {p["id"] for p in products})
+            if missing:
+                raise HTTPException(status_code=404, detail=f"Products not found: {missing}")
+            unpriced = [p["id"] for p in products if p["price"] is None]
+            if unpriced:
+                raise HTTPException(status_code=400, detail=f"Products without a price: {unpriced}")
+
+            results = []
+            for product in products:
+                # Always from the price before any discount: 20% then 10% means 10% off, not 28%
+                base = product["original_price"] if product["original_price"] is not None else product["price"]
+                if data.rate == 0:
+                    new_price, original_price = base, None  # discount ends, back to the original price
+                else:
+                    new_price, original_price = to_cents(base * (100 - data.rate) / 100), base
+                    if new_price <= 0:
+                        raise HTTPException(status_code=400,
+                                            detail=f"Product {product['id']} would cost 0 after the discount")
+                cursor.execute(
+                    "UPDATE products SET price = %s, original_price = %s, discount_rate = %s WHERE id = %s",
+                    (new_price, original_price, data.rate, product["id"]),
+                )
+                results.append({"product_id": product["id"], "old_price": product["price"],
+                                "new_price": new_price, "original_price": original_price,
+                                "discount_rate": data.rate})
+            connection.commit()
+            return results
+    finally:
+        connection.close()
 
 
 def product_cost(data: ProductRequest, price: Decimal | None) -> Decimal | None:

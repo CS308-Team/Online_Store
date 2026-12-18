@@ -16,6 +16,8 @@ CREATE TABLE products (
     sold_count        INT            NOT NULL DEFAULT 0,
     cost              DECIMAL(10, 2) NULL DEFAULT (price * 0.5), -- SHOP-227: 50% of price; SHOP-255: NULL until priced
     is_active         BOOLEAN        NOT NULL DEFAULT TRUE,          -- SHOP-228: FALSE = deactivated (SHOP-230)
+    original_price    DECIMAL(10, 2) NULL,                           -- SHOP-271: price before the discount, NULL when none
+    discount_rate     DECIMAL(5, 2)  NOT NULL DEFAULT 0,             -- SHOP-271: percent, 0 = no discount
     category_id       INT            NOT NULL, -- this line is for linking products to categories
     FOREIGN KEY (category_id) REFERENCES categories(id) -- we made category_id product's foreign key 
 );
