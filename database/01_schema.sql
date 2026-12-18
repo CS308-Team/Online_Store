@@ -10,11 +10,11 @@ CREATE TABLE products (
     serial_number     VARCHAR(100)   NOT NULL UNIQUE,
     description       TEXT           NOT NULL,
     quantity_in_stock INT            NOT NULL DEFAULT 0,
-    price             DECIMAL(10, 2) NOT NULL,
+    price             DECIMAL(10, 2) NULL,     -- SHOP-255: NULL until the sales manager sets it
     warranty_status   VARCHAR(100)   NOT NULL,
     distributor       VARCHAR(200)   NOT NULL,
     sold_count        INT            NOT NULL DEFAULT 0,
-    cost              DECIMAL(10, 2) NOT NULL DEFAULT (price * 0.5), -- SHOP-227: defaults to 50% of price
+    cost              DECIMAL(10, 2) NULL DEFAULT (price * 0.5), -- SHOP-227: 50% of price; SHOP-255: NULL until priced
     is_active         BOOLEAN        NOT NULL DEFAULT TRUE,          -- SHOP-228: FALSE = deactivated (SHOP-230)
     category_id       INT            NOT NULL, -- this line is for linking products to categories
     FOREIGN KEY (category_id) REFERENCES categories(id) -- we made category_id product's foreign key 

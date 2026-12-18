@@ -76,14 +76,18 @@ class OrderStatusUpdate(BaseModel):
 class StockQuantity(BaseModel):
     stock : int = Field(ge=0)
 
+# SHOP-268: the price the sales manager sets
+class PriceRequest(BaseModel):
+    price: Decimal = Field(gt=0, max_digits=10, decimal_places=2)
+
 # SHOP-229: requirement 9 fields plus category and cost. Lengths follow the products table.
+# SHOP-255: no price here, requirement 11 gives the price to the sales manager (PATCH .../price).
 class ProductRequest(BaseModel):
     name: str = Field(min_length=1, max_length=200)
     model: str = Field(min_length=1, max_length=100)
     serial_number: str = Field(min_length=1, max_length=100)
     description: str = Field(min_length=1)
     quantity_in_stock: int = Field(ge=0)
-    price: Decimal = Field(gt=0, max_digits=10, decimal_places=2)
     warranty_status: str = Field(min_length=1, max_length=100)
     distributor: str = Field(min_length=1, max_length=200)
     category_id: int
@@ -166,6 +170,12 @@ def get_optional_user(credentials: HTTPAuthorizationCredentials | None = Depends
 def is_product_manager(user: dict | None) -> bool:
     return user is not None and user["role"] == PRODUCT_MANAGER
 
+
+def sees_unpriced(user: dict | None) -> bool:
+    """SHOP-255: a new product has no price until the sales manager sets one.
+    Only the two managers see it before that; customers and visitors never do."""
+    return user is not None and user["role"] in (PRODUCT_MANAGER, SALES_MANAGER)
+
 class CartItemRequest(BaseModel):
     product_id: int
     quantity: int = Field(ge=1)
@@ -188,11 +198,16 @@ class ModerateRequest(BaseModel):
     action: Literal["approve", "reject"]
 
 
+NOT_ON_SALE = "This product has no price yet and cannot be bought"
+
+
 def get_stock(cursor, product_id: int) -> int:
-    cursor.execute("SELECT quantity_in_stock FROM products WHERE id = %s", (product_id,))
+    cursor.execute("SELECT quantity_in_stock, price FROM products WHERE id = %s", (product_id,))
     row = cursor.fetchone()
     if row is None:
         raise HTTPException(status_code=404, detail="Product not found")
+    if row["price"] is None:
+        raise HTTPException(status_code=400, detail=NOT_ON_SALE)  # SHOP-255
     return row["quantity_in_stock"]
 
 def get_cart_quantity(cursor, user_id: int, product_id: int) -> int:
@@ -291,6 +306,8 @@ def list_products(
     # Only the product manager's list (SHOP-175) asks for them with include_inactive=true.
     if not (include_inactive and manager):
         conditions.append("products.is_active = TRUE")
+    if not sees_unpriced(viewer):
+        conditions.append("products.price IS NOT NULL")  # SHOP-255: not on sale until priced
     if category_name is not None:
         conditions.append("categories.name = %s")
         params.append(category_name)
@@ -327,8 +344,8 @@ def get_product(product_id: int, viewer: dict | None = Depends(get_optional_user
         product = cursor.fetchone()
     connection.close()
 
-    if product is None:
-        raise HTTPException(status_code=404, detail="Product not found")
+    if product is None or (product["price"] is None and not sees_unpriced(viewer)):
+        raise HTTPException(status_code=404, detail="Product not found")  # SHOP-255
     if not is_product_manager(viewer):
         product.pop("cost", None)  # SHOP-227: cost is only for the product manager
     return product
@@ -513,10 +530,10 @@ def merge_cart(data: CartMergeRequest, current_user: dict = Depends(get_current_
     try:
         with connection.cursor() as cursor:
             for product_id, guest_qty in guest_totals.items():
-                cursor.execute("SELECT quantity_in_stock FROM products WHERE id = %s", (product_id,))
+                cursor.execute("SELECT quantity_in_stock, price FROM products WHERE id = %s", (product_id,))
                 row = cursor.fetchone()
-                if row is None:
-                    continue  # silinmiş ürün: atla
+                if row is None or row["price"] is None:
+                    continue  # silinmiş ürün ya da elle gönderilmiş fiyatsız ürün id'si (SHOP-255): atla
                 stock = row["quantity_in_stock"]
                 wanted = get_cart_quantity(cursor, current_user["id"], product_id) + guest_qty
                 final = min(wanted, stock)
@@ -562,6 +579,8 @@ def create_order(data: OrderRequest, current_user: dict = Depends(get_current_us
             product = cursor.fetchone()
             if product is None:
                 raise HTTPException(status_code=404, detail="Product not found")
+            if product["price"] is None:
+                raise HTTPException(status_code=400, detail=NOT_ON_SALE)  # SHOP-255
             if product["quantity_in_stock"] < item.quantity:
                 raise HTTPException(status_code=409, detail="Not enough stock")
             prices[item.product_id] = product["price"]
@@ -1000,11 +1019,36 @@ def stock_update(product_id:int, stock_data : StockQuantity ,current_user: dict 
         connection.close()
 
 
-def product_cost(data: ProductRequest) -> Decimal:
-    """SHOP-227: the cost the product manager typed, or 50% of the price when left empty."""
+# SHOP-268 (story SHOP-255): requirement 11, the sales manager sets the price.
+@app.patch("/products/{product_id:int}/price")
+def price_update(product_id: int, data: PriceRequest,
+                 current_user: dict = Depends(require_role(SALES_MANAGER))):
+    connection = get_connection()
+    try:
+        with connection.cursor() as cursor:
+            cursor.execute("SELECT price FROM products WHERE id = %s FOR UPDATE", (product_id,))
+            product = cursor.fetchone()
+            if product is None:
+                raise HTTPException(status_code=404, detail="Product not found")
+            # SHOP-227: a product added without a cost gets 50% of its first price
+            cursor.execute("UPDATE products SET price = %s, cost = COALESCE(cost, %s) WHERE id = %s",
+                           (data.price, half_of(data.price), product_id))
+            connection.commit()
+            return {"product_id": product_id, "old_price": product["price"], "new_price": data.price}
+    finally:
+        connection.close()
+
+
+def half_of(price: Decimal) -> Decimal:
+    return (price * Decimal("0.5")).quantize(Decimal("0.01"), rounding=ROUND_HALF_UP)
+
+
+def product_cost(data: ProductRequest, price: Decimal | None) -> Decimal | None:
+    """SHOP-227: the cost the product manager typed, or 50% of the price when left empty.
+    SHOP-255: a product with no price yet keeps NULL, the first price fills it in."""
     if data.cost is not None:
         return data.cost
-    return (data.price * Decimal("0.5")).quantize(Decimal("0.01"), rounding=ROUND_HALF_UP)
+    return half_of(price) if price is not None else None
 
 
 def check_product_fields(cursor, data: ProductRequest, product_id: int = 0):
@@ -1024,12 +1068,13 @@ def check_product_fields(cursor, data: ProductRequest, product_id: int = 0):
         raise HTTPException(status_code=409, detail="Another product already uses this serial number")
 
 
-def product_values(data: ProductRequest) -> tuple:
+def product_values(data: ProductRequest, price: Decimal | None) -> tuple:
     return (data.name, data.model, data.serial_number, data.description, data.quantity_in_stock,
-            data.price, data.warranty_status, data.distributor, data.category_id, product_cost(data))
+            data.warranty_status, data.distributor, data.category_id, product_cost(data, price))
 
 
 # SHOP-229 (story SHOP-160): product manager adds a product.
+# SHOP-255: it is saved without a price and stays hidden from customers until the sales manager prices it.
 @app.post("/products", status_code=201)
 def create_product(data: ProductRequest, current_user: dict = Depends(require_role(PRODUCT_MANAGER))):
     connection = get_connection()
@@ -1038,9 +1083,9 @@ def create_product(data: ProductRequest, current_user: dict = Depends(require_ro
             check_product_fields(cursor, data)
             cursor.execute(
                 "INSERT INTO products (name, model, serial_number, description, quantity_in_stock, "
-                "price, warranty_status, distributor, category_id, cost) "
-                "VALUES (%s, %s, %s, %s, %s, %s, %s, %s, %s, %s)",
-                product_values(data),
+                "warranty_status, distributor, category_id, cost) "
+                "VALUES (%s, %s, %s, %s, %s, %s, %s, %s, %s)",
+                product_values(data, None),
             )
             product_id = cursor.lastrowid
             connection.commit()
@@ -1051,21 +1096,23 @@ def create_product(data: ProductRequest, current_user: dict = Depends(require_ro
 
 
 # SHOP-229 (story SHOP-160): product manager edits a product. Same body as create.
+# SHOP-255: the price is left as it is, only the sales manager changes it.
 @app.put("/products/{product_id:int}")
 def update_product(product_id: int, data: ProductRequest,
                    current_user: dict = Depends(require_role(PRODUCT_MANAGER))):
     connection = get_connection()
     try:
         with connection.cursor() as cursor:
-            cursor.execute("SELECT id FROM products WHERE id = %s FOR UPDATE", (product_id,))
-            if cursor.fetchone() is None:
+            cursor.execute("SELECT id, price FROM products WHERE id = %s FOR UPDATE", (product_id,))
+            product = cursor.fetchone()
+            if product is None:
                 raise HTTPException(status_code=404, detail="Product not found")
             check_product_fields(cursor, data, product_id)
             cursor.execute(
                 "UPDATE products SET name = %s, model = %s, serial_number = %s, description = %s, "
-                "quantity_in_stock = %s, price = %s, warranty_status = %s, distributor = %s, "
+                "quantity_in_stock = %s, warranty_status = %s, distributor = %s, "
                 "category_id = %s, cost = %s WHERE id = %s",
-                product_values(data) + (product_id,),
+                product_values(data, product["price"]) + (product_id,),
             )
             connection.commit()
             cursor.execute("SELECT * FROM products WHERE id = %s", (product_id,))
