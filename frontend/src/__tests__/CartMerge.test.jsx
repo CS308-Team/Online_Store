@@ -4,10 +4,10 @@ import { MemoryRouter, Routes, Route } from "react-router-dom";
 import { AuthProvider } from "../auth/AuthContext";
 import { CartProvider } from "../cart/CartContext";
 import { CART_STORAGE_KEY } from "../cart/cartStorage";
-import { mergeGuestCart, normalizeCart } from "../api/cart";
+import { MERGE_TIMEOUT_MS, mergeGuestCart, normalizeCart } from "../api/cart";
 import LoginPage from "../pages/LoginPage";
 
-afterEach(() => { cleanup(); vi.restoreAllMocks(); localStorage.clear(); });
+afterEach(() => { cleanup(); vi.useRealTimers(); vi.restoreAllMocks(); localStorage.clear(); });
 
 const tokenFor = (role) =>
   `x.${btoa(JSON.stringify({ sub: "7", role, exp: Math.floor(Date.now() / 1000) + 3600 }))}.y`;
@@ -76,9 +76,25 @@ describe("normalizeCart", () => {
     expect(normalizeCart(null)).toBeNull();
     expect(normalizeCart({ status: "ok" })).toBeNull();
   });
+  it("returns null when every row has an unexpected shape (SHOP-359)", () => {
+    expect(normalizeCart({ cart: [{ productId: 3, qty: 1 }] })).toBeNull();
+    expect(normalizeCart([null, { product_id: 0, quantity: 1 }])).toBeNull();
+  });
 });
 
 describe("mergeGuestCart", () => {
+  it("gives up after MERGE_TIMEOUT_MS (SHOP-358)", async () => {
+    vi.useFakeTimers();
+    try {
+      vi.spyOn(globalThis, "fetch").mockImplementation(() => new Promise(() => {}));
+      const merge = mergeGuestCart([{ product_id: 1, quantity: 1 }], "t0k");
+      const check = expect(merge).rejects.toMatchObject({ status: 0 });
+      await vi.advanceTimersByTimeAsync(MERGE_TIMEOUT_MS);
+      await check;
+    } finally {
+      vi.useRealTimers();
+    }
+  });
   it("posts the guest cart with the login token", async () => {
     const fetchMock = vi.spyOn(globalThis, "fetch").mockResolvedValue(json(200, [{ product_id: 1, quantity: 3 }]));
     const items = await mergeGuestCart([{ product_id: 1, quantity: 1 }], "t0k");
@@ -135,6 +151,34 @@ describe("login with a guest cart", () => {
 
     expect(await screen.findByText("cart page")).toBeTruthy();
     expect(savedCart()).toEqual([{ product_id: 1, quantity: 2 }]);
+  });
+
+  it("keeps the cart when no row of the merge answer can be read (SHOP-359)", async () => {
+    saveCart([{ product_id: 1, quantity: 1 }, { product_id: 2, quantity: 2 }]);
+    mockApi({ mergeReply: json(200, { cart: [{ productId: 3, qty: 1 }] }) });
+    renderLogin();
+
+    expect(await screen.findByText("cart page")).toBeTruthy();
+    expect(savedCart()).toEqual([{ product_id: 1, quantity: 1 }, { product_id: 2, quantity: 2 }]);
+  });
+
+  it("does not stay on \"Logging in…\" when the merge never answers (SHOP-358)", async () => {
+    vi.useFakeTimers({ shouldAdvanceTime: true });
+    try {
+      saveCart([{ product_id: 1, quantity: 2 }]);
+      vi.spyOn(globalThis, "fetch").mockImplementation(async (url) => {
+        if (String(url).endsWith("/login")) return json(200, { access_token: tokenFor("Customer"), token_type: "bearer", role: "Customer" });
+        return new Promise(() => {});
+      });
+      renderLogin();
+
+      expect(await screen.findByText("Logging in…")).toBeTruthy();
+      await vi.advanceTimersByTimeAsync(MERGE_TIMEOUT_MS);
+      expect(await screen.findByText("cart page")).toBeTruthy();
+      expect(savedCart()).toEqual([{ product_id: 1, quantity: 2 }]);
+    } finally {
+      vi.useRealTimers();
+    }
   });
 
   it("keeps the cart on this device when the merge endpoint does not exist yet", async () => {

@@ -13,7 +13,7 @@ INSERT INTO products
      distributor, sold_count, category_id, cost, is_active)
 VALUES
     (9, 'Thriller', 'LP-THR', 'SN-VR-0003', 'Michael Jackson pop album on vinyl', 18, 32.99, 'No warranty', 'Groove Records', 140, 1, 16.50, TRUE),
-    (10, 'Back in Black', 'LP-BIB', 'SN-VR-0004', 'AC/DC hard rock album on vinyl', 9, 31.99, 'No warranty', 'Groove Records', 88, 1, 16.00, TRUE),
+    (10, 'Back in Black', 'LP-BIB', 'SN-VR-0004', 'AC/DC hard rock album on vinyl', 1, 31.99, 'No warranty', 'Groove Records', 88, 1, 16.00, TRUE),
     (11, 'Blue Train', 'LP-BTR', 'SN-VR-0005', 'John Coltrane jazz album on vinyl', 7, 36.99, 'No warranty', 'Groove Records', 41, 1, 18.50, TRUE),
     (12, 'Nevermind', 'LP-NVM', 'SN-VR-0006', 'Nirvana grunge album on vinyl', 0, 33.99, 'No warranty', 'Groove Records', 76, 1, 17.00, TRUE),
     (13, 'Random Access Memories', 'LP-RAM', 'SN-VR-0007', 'Daft Punk electronic double album on vinyl', 6, 44.99, 'No warranty', 'Groove Records', 52, 1, 22.50, TRUE),

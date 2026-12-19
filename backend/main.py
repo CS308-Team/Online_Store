@@ -9,11 +9,11 @@ import bcrypt
 import jwt
 from dotenv import load_dotenv
 from pydantic import BaseModel, EmailStr, Field
-from fastapi import Depends, FastAPI, HTTPException, Query, Response
+from fastapi import BackgroundTasks, Depends, FastAPI, HTTPException, Query, Response
 from fastapi.security import HTTPAuthorizationCredentials, HTTPBearer
 from typing import Literal
 
-from invoice_mail import build_invoice_pdf, send_invoice_email
+from invoice_mail import build_invoice_pdf, money, send_discount_email, send_invoice_email
 
 load_dotenv()
 
@@ -76,14 +76,24 @@ class OrderStatusUpdate(BaseModel):
 class StockQuantity(BaseModel):
     stock : int = Field(ge=0)
 
+# SHOP-268: the price the sales manager sets
+class PriceRequest(BaseModel):
+    price: Decimal = Field(gt=0, max_digits=10, decimal_places=2)
+
+# SHOP-271, SHOP-272: the products and the discount percent. 0 ends the discount;
+# 100 is not allowed, a product is never free (the price stays above 0).
+class DiscountRequest(BaseModel):
+    product_ids: list[int] = Field(min_length=1)
+    rate: Decimal = Field(ge=0, lt=100, max_digits=5, decimal_places=2)
+
 # SHOP-229: requirement 9 fields plus category and cost. Lengths follow the products table.
+# SHOP-255: no price here, requirement 11 gives the price to the sales manager (PATCH .../price).
 class ProductRequest(BaseModel):
     name: str = Field(min_length=1, max_length=200)
     model: str = Field(min_length=1, max_length=100)
     serial_number: str = Field(min_length=1, max_length=100)
     description: str = Field(min_length=1)
     quantity_in_stock: int = Field(ge=0)
-    price: Decimal = Field(gt=0, max_digits=10, decimal_places=2)
     warranty_status: str = Field(min_length=1, max_length=100)
     distributor: str = Field(min_length=1, max_length=200)
     category_id: int
@@ -166,6 +176,12 @@ def get_optional_user(credentials: HTTPAuthorizationCredentials | None = Depends
 def is_product_manager(user: dict | None) -> bool:
     return user is not None and user["role"] == PRODUCT_MANAGER
 
+
+def sees_unpriced(user: dict | None) -> bool:
+    """SHOP-255: a new product has no price until the sales manager sets one.
+    Only the two managers see it before that; customers and visitors never do."""
+    return user is not None and user["role"] in (PRODUCT_MANAGER, SALES_MANAGER)
+
 class CartItemRequest(BaseModel):
     product_id: int
     quantity: int = Field(ge=1)
@@ -188,11 +204,16 @@ class ModerateRequest(BaseModel):
     action: Literal["approve", "reject"]
 
 
+NOT_ON_SALE = "This product has no price yet and cannot be bought"
+
+
 def get_stock(cursor, product_id: int) -> int:
-    cursor.execute("SELECT quantity_in_stock FROM products WHERE id = %s", (product_id,))
+    cursor.execute("SELECT quantity_in_stock, price FROM products WHERE id = %s", (product_id,))
     row = cursor.fetchone()
     if row is None:
         raise HTTPException(status_code=404, detail="Product not found")
+    if row["price"] is None:
+        raise HTTPException(status_code=400, detail=NOT_ON_SALE)  # SHOP-255
     return row["quantity_in_stock"]
 
 def get_cart_quantity(cursor, user_id: int, product_id: int) -> int:
@@ -246,7 +267,7 @@ DEFAULT_ORDER = "products.id ASC"
 # SHOP-164: her ürünün ortalama puanı ve değerlendirme sayısı.
 
 RATING_JOIN = (
-    "LEFT JOIN (SELECT product_id, AVG(rating) AS average_rating, COUNT(*) AS review_count "
+    "LEFT JOIN (SELECT product_id, AVG(rating) AS average_rating, COUNT(rating) AS review_count "
     "FROM reviews GROUP BY product_id) AS ratings ON ratings.product_id = products.id "
 )
 RATING_COLUMNS = (
@@ -291,6 +312,8 @@ def list_products(
     # Only the product manager's list (SHOP-175) asks for them with include_inactive=true.
     if not (include_inactive and manager):
         conditions.append("products.is_active = TRUE")
+    if not sees_unpriced(viewer):
+        conditions.append("products.price IS NOT NULL")  # SHOP-255: not on sale until priced
     if category_name is not None:
         conditions.append("categories.name = %s")
         params.append(category_name)
@@ -327,8 +350,8 @@ def get_product(product_id: int, viewer: dict | None = Depends(get_optional_user
         product = cursor.fetchone()
     connection.close()
 
-    if product is None:
-        raise HTTPException(status_code=404, detail="Product not found")
+    if product is None or (product["price"] is None and not sees_unpriced(viewer)):
+        raise HTTPException(status_code=404, detail="Product not found")  # SHOP-255
     if not is_product_manager(viewer):
         product.pop("cost", None)  # SHOP-227: cost is only for the product manager
     return product
@@ -513,10 +536,10 @@ def merge_cart(data: CartMergeRequest, current_user: dict = Depends(get_current_
     try:
         with connection.cursor() as cursor:
             for product_id, guest_qty in guest_totals.items():
-                cursor.execute("SELECT quantity_in_stock FROM products WHERE id = %s", (product_id,))
+                cursor.execute("SELECT quantity_in_stock, price FROM products WHERE id = %s", (product_id,))
                 row = cursor.fetchone()
-                if row is None:
-                    continue  # silinmiş ürün: atla
+                if row is None or row["price"] is None:
+                    continue  # silinmiş ürün ya da elle gönderilmiş fiyatsız ürün id'si (SHOP-255): atla
                 stock = row["quantity_in_stock"]
                 wanted = get_cart_quantity(cursor, current_user["id"], product_id) + guest_qty
                 final = min(wanted, stock)
@@ -562,6 +585,8 @@ def create_order(data: OrderRequest, current_user: dict = Depends(get_current_us
             product = cursor.fetchone()
             if product is None:
                 raise HTTPException(status_code=404, detail="Product not found")
+            if product["price"] is None:
+                raise HTTPException(status_code=400, detail=NOT_ON_SALE)  # SHOP-255
             if product["quantity_in_stock"] < item.quantity:
                 raise HTTPException(status_code=409, detail="Not enough stock")
             prices[item.product_id] = product["price"]
@@ -825,10 +850,16 @@ def create_review(product_id: int, data: ReviewRequest,
             if not has_delivered(cursor, current_user["id"], product_id):
                 raise HTTPException(status_code=403,
                                     detail="You can only review products delivered to you")
-            cursor.execute("SELECT id FROM reviews WHERE user_id = %s AND product_id = %s",
+            cursor.execute("SELECT id, rating, comment_status FROM reviews WHERE user_id = %s AND product_id = %s",
                            (current_user["id"], product_id))
-            if cursor.fetchone() is not None:
+            existing = cursor.fetchone()
+            if existing is not None and existing["rating"] is not None:
                 raise HTTPException(status_code=409, detail="You have already reviewed this product")
+            if existing is not None:
+                # the customer commented first (no rating yet): add the rating to that review
+                cursor.execute("UPDATE reviews SET rating = %s WHERE id = %s", (data.rating, existing["id"]))
+                connection.commit()
+                return {"id": existing["id"], "rating": data.rating, "comment_status": existing["comment_status"]}
             cursor.execute(
                 "INSERT INTO reviews (user_id, product_id, rating, comment, comment_status) "
                 "VALUES (%s, %s, %s, %s, %s)",
@@ -849,7 +880,7 @@ def list_reviews(product_id: int):
             if cursor.fetchone() is None:
                 raise HTTPException(status_code=404, detail="Product not found")
             cursor.execute(
-                "SELECT AVG(rating) AS average, COUNT(*) AS count "
+                "SELECT AVG(rating) AS average, COUNT(rating) AS count "   # a comment without a rating is not counted
                 "FROM reviews WHERE product_id = %s",
                 (product_id,),
             )
@@ -889,10 +920,10 @@ def my_review(product_id: int, current_user: dict = Depends(require_role(CUSTOME
 @app.patch("/products/{product_id:int}/my-review")
 def add_comment(product_id: int, data: CommentRequest,
                 current_user: dict = Depends(require_role(CUSTOMER))):
-    """SHOP-361: rating and comment are separate. The customer first saves a rating
-    (POST /products/{id}/reviews), then adds a comment to it here.
+    """SHOP-361: rating and comment are separate, and either can come first.
     The comment waits for a product manager (comment_status = 'pending').
-    A new comment is allowed when there is none yet or the last one was rejected."""
+    A new comment is allowed when there is none yet or the last one was rejected.
+    Without a saved review, the comment starts a new review with no rating (rating = NULL)."""
     comment = data.comment.strip()
     if not comment:
         raise HTTPException(status_code=422, detail="Comment cannot be empty")
@@ -905,13 +936,23 @@ def add_comment(product_id: int, data: CommentRequest,
             )
             review = cursor.fetchone()
             if review is None:
-                raise HTTPException(status_code=404, detail="Rate this product before writing a comment")
-            if review["comment_status"] in ("pending", "approved"):
+                # comment before any rating: only for products delivered to this customer
+                if not has_delivered(cursor, current_user["id"], product_id):
+                    raise HTTPException(status_code=403,
+                                        detail="You can only comment on products delivered to you")
+                cursor.execute(
+                    "INSERT INTO reviews (user_id, product_id, rating, comment, comment_status) "
+                    "VALUES (%s, %s, NULL, %s, 'pending')",
+                    (current_user["id"], product_id, comment),
+                )
+                review = {"id": cursor.lastrowid, "rating": None}
+            elif review["comment_status"] in ("pending", "approved"):
                 raise HTTPException(status_code=409, detail="You have already commented on this product")
-            cursor.execute(
-                "UPDATE reviews SET comment = %s, comment_status = 'pending' WHERE id = %s",
-                (comment, review["id"]),
-            )
+            else:
+                cursor.execute(
+                    "UPDATE reviews SET comment = %s, comment_status = 'pending' WHERE id = %s",
+                    (comment, review["id"]),
+                )
         connection.commit()
     finally:
         connection.close()
@@ -984,11 +1025,203 @@ def stock_update(product_id:int, stock_data : StockQuantity ,current_user: dict 
         connection.close()
 
 
-def product_cost(data: ProductRequest) -> Decimal:
-    """SHOP-227: the cost the product manager typed, or 50% of the price when left empty."""
+# SHOP-268 (story SHOP-255): requirement 11, the sales manager sets the price.
+@app.patch("/products/{product_id:int}/price")
+def price_update(product_id: int, data: PriceRequest,
+                 current_user: dict = Depends(require_role(SALES_MANAGER))):
+    connection = get_connection()
+    try:
+        with connection.cursor() as cursor:
+            cursor.execute("SELECT price FROM products WHERE id = %s FOR UPDATE", (product_id,))
+            product = cursor.fetchone()
+            if product is None:
+                raise HTTPException(status_code=404, detail="Product not found")
+            # SHOP-227: a product added without a cost gets 50% of its first price.
+            # SHOP-256: a new price ends a running discount, the typed price is what customers pay.
+            cursor.execute(
+                "UPDATE products SET price = %s, cost = COALESCE(cost, %s), "
+                "original_price = NULL, discount_rate = 0 WHERE id = %s",
+                (data.price, half_of(data.price), product_id),
+            )
+            connection.commit()
+            return {"product_id": product_id, "old_price": product["price"], "new_price": data.price}
+    finally:
+        connection.close()
+
+
+def to_cents(amount: Decimal) -> Decimal:
+    return amount.quantize(Decimal("0.01"), rounding=ROUND_HALF_UP)
+
+
+def half_of(price: Decimal) -> Decimal:
+    return to_cents(price * Decimal("0.5"))
+
+
+# SHOP-271 (story SHOP-256): requirement 11, the sales manager gives the products and the rate,
+# the system sets the new price. price stays what customers pay, so carts, orders and
+# order_items.unit_price use the discounted price, and a refund after the campaign
+# returns what was paid (requirement 16).
+@app.post("/products/discount")
+def apply_discount(data: DiscountRequest, background_tasks: BackgroundTasks,
+                   current_user: dict = Depends(require_role(SALES_MANAGER))):
+    product_ids = sorted(set(data.product_ids))  # same order every time, so two requests cannot deadlock
+    placeholders = ", ".join(["%s"] * len(product_ids))
+    connection = get_connection()
+    try:
+        with connection.cursor() as cursor:
+            cursor.execute(
+                f"SELECT id, name, price, original_price, is_active FROM products WHERE id IN ({placeholders}) "
+                "ORDER BY id FOR UPDATE",
+                product_ids,
+            )
+            products = cursor.fetchall()
+            missing = sorted(set(product_ids) - {p["id"] for p in products})
+            if missing:
+                raise HTTPException(status_code=404, detail=f"Products not found: {missing}")
+            unpriced = [p["id"] for p in products if p["price"] is None]
+            if unpriced:
+                raise HTTPException(status_code=400, detail=f"Products without a price: {unpriced}")
+
+            results = []
+            notification_ids = []
+            for product in products:
+                # Always from the price before any discount: 20% then 10% means 10% off, not 28%
+                base = product["original_price"] if product["original_price"] is not None else product["price"]
+                if data.rate == 0:
+                    new_price, original_price = base, None  # discount ends, back to the original price
+                else:
+                    new_price, original_price = to_cents(base * (100 - data.rate) / 100), base
+                    if new_price <= 0:
+                        raise HTTPException(status_code=400,
+                                            detail=f"Product {product['id']} would cost 0 after the discount")
+                cursor.execute(
+                    "UPDATE products SET price = %s, original_price = %s, discount_rate = %s WHERE id = %s",
+                    (new_price, original_price, data.rate, product["id"]),
+                )
+                new_ids = notify_wish_lists(cursor, product, new_price, data.rate)
+                notification_ids += new_ids
+                results.append({"product_id": product["id"], "old_price": product["price"],
+                                "new_price": new_price, "original_price": original_price,
+                                "discount_rate": data.rate, "notified_users": len(new_ids)})
+            connection.commit()
+    finally:
+        connection.close()
+    # SHOP-279: after the commit and after the response, so a failed e-mail cannot undo the discount
+    if notification_ids:
+        background_tasks.add_task(email_discount_notifications, notification_ids)
+    return results
+
+
+def notify_wish_lists(cursor, product: dict, new_price: Decimal, rate: Decimal) -> list[int]:
+    """SHOP-278 (story SHOP-258): requirement 11, one notification for every user whose wish list
+    has the product. Only when the price went down ("so that I can buy it cheaper"): ending a
+    discount or making it smaller sends nothing, and neither does a deactivated product."""
+    if new_price >= product["price"] or not product["is_active"]:
+        return []
+    message = (f"{product['name']} in your wish list is now {rate.normalize():f}% off: "
+               f"{money(new_price)} (was {money(product['price'])})")
+    cursor.execute("SELECT user_id FROM wishlist_items WHERE product_id = %s ORDER BY user_id",
+                   (product["id"],))
+    ids = []
+    for row in cursor.fetchall():
+        cursor.execute(
+            "INSERT INTO notifications (user_id, product_id, message, old_price, new_price) "
+            "VALUES (%s, %s, %s, %s, %s)",
+            (row["user_id"], product["id"], message, product["price"], new_price),
+        )
+        ids.append(cursor.lastrowid)
+    return ids
+
+
+def email_discount_notifications(notification_ids: list[int]) -> None:
+    """SHOP-279: one e-mail per user for the products of one discount. Runs in the background;
+    a failure is only logged, the discount and the notifications stay."""
+    placeholders = ", ".join(["%s"] * len(notification_ids))
+    try:
+        connection = get_connection()
+        try:
+            with connection.cursor() as cursor:
+                cursor.execute(
+                    "SELECT notifications.id, notifications.user_id, notifications.old_price, "
+                    "notifications.new_price, products.name, users.name AS customer_name, users.email "
+                    "FROM notifications JOIN products ON notifications.product_id = products.id "
+                    "JOIN users ON notifications.user_id = users.id "
+                    f"WHERE notifications.id IN ({placeholders}) ORDER BY notifications.user_id, notifications.id",
+                    notification_ids,
+                )
+                by_user = {}
+                for row in cursor.fetchall():
+                    by_user.setdefault(row["user_id"], []).append(row)
+                for user_id, rows in by_user.items():
+                    try:
+                        send_discount_email({"name": rows[0]["customer_name"], "email": rows[0]["email"]}, rows)
+                    except Exception:
+                        logger.exception("Discount e-mail to user %s failed; the notification is kept", user_id)
+                        continue
+                    sent = [row["id"] for row in rows]
+                    cursor.execute(
+                        f"UPDATE notifications SET email_sent = TRUE WHERE id IN ({', '.join(['%s'] * len(sent))})",
+                        sent,
+                    )
+                    connection.commit()
+        finally:
+            connection.close()
+    except Exception:
+        logger.exception("Discount e-mails could not be sent")
+
+
+# SHOP-278: the logged-in user's own notifications, newest first (header list, SHOP-277)
+@app.get("/notifications")
+def list_notifications(current_user: dict = Depends(get_current_user)):
+    connection = get_connection()
+    try:
+        with connection.cursor() as cursor:
+            cursor.execute(
+                "SELECT id, product_id, message, old_price, new_price, is_read, created_at "
+                "FROM notifications WHERE user_id = %s ORDER BY id DESC",
+                (current_user["id"],),
+            )
+            return cursor.fetchall()
+    finally:
+        connection.close()
+
+
+# SHOP-278: number on the header badge
+@app.get("/notifications/unread/count")
+def count_unread_notifications(current_user: dict = Depends(get_current_user)):
+    connection = get_connection()
+    try:
+        with connection.cursor() as cursor:
+            cursor.execute("SELECT COUNT(*) AS unread FROM notifications WHERE user_id = %s AND is_read = FALSE",
+                           (current_user["id"],))
+            return cursor.fetchone()
+    finally:
+        connection.close()
+
+
+# SHOP-278: mark one notification as read. Someone else's notification answers 404, as if it did not exist.
+@app.patch("/notifications/{notification_id:int}/read")
+def mark_notification_read(notification_id: int, current_user: dict = Depends(get_current_user)):
+    connection = get_connection()
+    try:
+        with connection.cursor() as cursor:
+            cursor.execute("SELECT id FROM notifications WHERE id = %s AND user_id = %s",
+                           (notification_id, current_user["id"]))
+            if cursor.fetchone() is None:
+                raise HTTPException(status_code=404, detail="Notification not found")
+            cursor.execute("UPDATE notifications SET is_read = TRUE WHERE id = %s", (notification_id,))
+            connection.commit()
+    finally:
+        connection.close()
+    return {"id": notification_id, "is_read": True}
+
+
+def product_cost(data: ProductRequest, price: Decimal | None) -> Decimal | None:
+    """SHOP-227: the cost the product manager typed, or 50% of the price when left empty.
+    SHOP-255: a product with no price yet keeps NULL, the first price fills it in."""
     if data.cost is not None:
         return data.cost
-    return (data.price * Decimal("0.5")).quantize(Decimal("0.01"), rounding=ROUND_HALF_UP)
+    return half_of(price) if price is not None else None
 
 
 def check_product_fields(cursor, data: ProductRequest, product_id: int = 0):
@@ -1008,12 +1241,13 @@ def check_product_fields(cursor, data: ProductRequest, product_id: int = 0):
         raise HTTPException(status_code=409, detail="Another product already uses this serial number")
 
 
-def product_values(data: ProductRequest) -> tuple:
+def product_values(data: ProductRequest, price: Decimal | None) -> tuple:
     return (data.name, data.model, data.serial_number, data.description, data.quantity_in_stock,
-            data.price, data.warranty_status, data.distributor, data.category_id, product_cost(data))
+            data.warranty_status, data.distributor, data.category_id, product_cost(data, price))
 
 
 # SHOP-229 (story SHOP-160): product manager adds a product.
+# SHOP-255: it is saved without a price and stays hidden from customers until the sales manager prices it.
 @app.post("/products", status_code=201)
 def create_product(data: ProductRequest, current_user: dict = Depends(require_role(PRODUCT_MANAGER))):
     connection = get_connection()
@@ -1022,9 +1256,9 @@ def create_product(data: ProductRequest, current_user: dict = Depends(require_ro
             check_product_fields(cursor, data)
             cursor.execute(
                 "INSERT INTO products (name, model, serial_number, description, quantity_in_stock, "
-                "price, warranty_status, distributor, category_id, cost) "
-                "VALUES (%s, %s, %s, %s, %s, %s, %s, %s, %s, %s)",
-                product_values(data),
+                "warranty_status, distributor, category_id, cost) "
+                "VALUES (%s, %s, %s, %s, %s, %s, %s, %s, %s)",
+                product_values(data, None),
             )
             product_id = cursor.lastrowid
             connection.commit()
@@ -1035,21 +1269,23 @@ def create_product(data: ProductRequest, current_user: dict = Depends(require_ro
 
 
 # SHOP-229 (story SHOP-160): product manager edits a product. Same body as create.
+# SHOP-255: the price is left as it is, only the sales manager changes it.
 @app.put("/products/{product_id:int}")
 def update_product(product_id: int, data: ProductRequest,
                    current_user: dict = Depends(require_role(PRODUCT_MANAGER))):
     connection = get_connection()
     try:
         with connection.cursor() as cursor:
-            cursor.execute("SELECT id FROM products WHERE id = %s FOR UPDATE", (product_id,))
-            if cursor.fetchone() is None:
+            cursor.execute("SELECT id, price FROM products WHERE id = %s FOR UPDATE", (product_id,))
+            product = cursor.fetchone()
+            if product is None:
                 raise HTTPException(status_code=404, detail="Product not found")
             check_product_fields(cursor, data, product_id)
             cursor.execute(
                 "UPDATE products SET name = %s, model = %s, serial_number = %s, description = %s, "
-                "quantity_in_stock = %s, price = %s, warranty_status = %s, distributor = %s, "
+                "quantity_in_stock = %s, warranty_status = %s, distributor = %s, "
                 "category_id = %s, cost = %s WHERE id = %s",
-                product_values(data) + (product_id,),
+                product_values(data, product["price"]) + (product_id,),
             )
             connection.commit()
             cursor.execute("SELECT * FROM products WHERE id = %s", (product_id,))

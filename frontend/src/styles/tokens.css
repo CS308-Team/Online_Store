@@ -19,7 +19,7 @@
   --pink:       #D39FAA;
   --brown:      #402823;
   --gold:       #D99A2B;   /* rating stars only */
-  --danger:     #9B3047;   /* errors, "Stokta yok" */
+  --danger:     #9B3047;   /* errors, "Out of stock" */
 
   /* Pastel tints for product image placeholders */
   --tint-petrol: #DCE6E9;

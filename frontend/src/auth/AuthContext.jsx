@@ -38,7 +38,7 @@ export function AuthProvider({ children }) {
   }, []);
 
   const logout = useCallback(() => {
-    try { localStorage.removeItem(STORAGE_KEY); } catch { /* yok say */ }
+    try { localStorage.removeItem(STORAGE_KEY); } catch { /* ignore */ }
     setAuth(null);
   }, []);
 

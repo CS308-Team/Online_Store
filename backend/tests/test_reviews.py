@@ -98,7 +98,7 @@ def test_cannot_review_a_product_that_was_not_delivered(monkeypatch):
 
 
 def test_cannot_review_the_same_product_twice(monkeypatch):
-    use_fake_db(monkeypatch, [PRODUCT, DELIVERED, {"id": 1}])
+    use_fake_db(monkeypatch, [PRODUCT, DELIVERED, {"id": 1, "rating": 4, "comment_status": None}])
     response = client.post("/products/3/reviews", json={"rating": 5}, headers=customer())
     assert response.status_code == 409
 
@@ -255,11 +255,40 @@ def test_too_long_comment_returns_422():
     assert response.status_code == 422
 
 
-def test_comment_before_rating_returns_404(monkeypatch):
-    cursor, connection = use_fake_db(monkeypatch, [None])
+def test_comment_before_rating_starts_a_review_without_rating(monkeypatch):
+    cursor, connection = use_fake_db(monkeypatch, [NO_REVIEW, DELIVERED])
+    response = client.patch("/products/3/my-review", json={"comment": "  Nice  "}, headers=customer(5))
+    assert response.status_code == 200
+    assert response.json() == {"id": 1, "rating": None, "comment": "Nice", "comment_status": "pending"}
+    insert, params = cursor.queries[-1]
+    assert insert.startswith("INSERT INTO reviews")
+    assert "NULL" in insert
+    assert params == (5, 3, "Nice")
+    assert connection.committed is True
+
+
+def test_comment_before_rating_needs_a_delivered_product(monkeypatch):
+    cursor, connection = use_fake_db(monkeypatch, [NO_REVIEW, NOT_DELIVERED])
     response = client.patch("/products/3/my-review", json={"comment": "Nice"}, headers=customer())
-    assert response.status_code == 404
+    assert response.status_code == 403
     assert connection.committed is False
+
+
+def test_rating_added_after_a_comment(monkeypatch):
+    cursor, connection = use_fake_db(monkeypatch, [PRODUCT, DELIVERED, {"id": 9, "rating": None, "comment_status": "pending"}])
+    response = client.post("/products/3/reviews", json={"rating": 5}, headers=customer())
+    assert response.status_code == 201
+    assert response.json() == {"id": 9, "rating": 5, "comment_status": "pending"}
+    update, params = cursor.queries[-1]
+    assert update.startswith("UPDATE reviews SET rating")
+    assert params == (5, 9)
+    assert connection.committed is True
+
+
+def test_average_ignores_comments_without_rating(monkeypatch):
+    cursor, _ = use_fake_db(monkeypatch, [PRODUCT, {"average": 4.0, "count": 1}, []])
+    client.get("/products/3/reviews")
+    assert "COUNT(rating)" in cursor.queries[1][0]
 
 
 def test_comment_added_to_rating_waits_for_approval(monkeypatch):
