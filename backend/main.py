@@ -1659,3 +1659,74 @@ def list_refunds(
         ]
     finally:
         connection.close()
+
+@app.patch("/refunds/{refund_id:int}/approve")
+def approve_refund(refund_id: int, current_user: dict = Depends(require_role(SALES_MANAGER))):
+    connection = get_connection()
+    try:
+        connection.begin()
+        with connection.cursor() as cursor:
+            cursor.execute(
+                "SELECT refund_requests.status, refund_requests.quantity, order_items.product_id "
+                "FROM refund_requests "
+                "JOIN order_items ON order_items.id = refund_requests.order_item_id "
+                "WHERE refund_requests.id = %s FOR UPDATE",
+                (refund_id,),
+            )
+            refund = cursor.fetchone()
+
+            if refund is None:
+                raise HTTPException(status_code=404, detail="Refund request not found")
+
+            if refund["status"] != "requested":
+                raise HTTPException(status_code=400, detail="Only requested refunds can be approved")
+
+            cursor.execute(
+                "UPDATE products SET quantity_in_stock = quantity_in_stock + %s WHERE id = %s",
+                (refund["quantity"], refund["product_id"]),
+            )
+            cursor.execute(
+                "UPDATE refund_requests SET status = 'approved', decided_at = NOW() WHERE id = %s",
+                (refund_id,),
+            )
+
+        connection.commit()
+        return {"refund_id": refund_id, "status": "approved"}
+    except Exception:
+        connection.rollback()
+        raise
+    finally:
+        connection.close()
+
+
+@app.patch("/refunds/{refund_id:int}/reject")
+def reject_refund(refund_id: int, current_user: dict = Depends(require_role(SALES_MANAGER))):
+    connection = get_connection()
+    try:
+        connection.begin()
+        with connection.cursor() as cursor:
+            cursor.execute(
+                "SELECT status FROM refund_requests WHERE id = %s FOR UPDATE",
+                (refund_id,),
+            )
+            refund = cursor.fetchone()
+
+            if refund is None:
+                raise HTTPException(status_code=404, detail="Refund request not found")
+
+            if refund["status"] != "requested":
+                raise HTTPException(status_code=400, detail="Only requested refunds can be rejected")
+
+            cursor.execute(
+                "UPDATE refund_requests SET status = 'rejected', decided_at = NOW() WHERE id = %s",
+                (refund_id,),
+            )
+
+        connection.commit()
+        return {"refund_id": refund_id, "status": "rejected"}
+    except Exception:
+        connection.rollback()
+        raise
+    finally:
+        connection.close()
+
