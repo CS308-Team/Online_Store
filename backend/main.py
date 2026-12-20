@@ -111,7 +111,7 @@ class RefundRequestCreate(BaseModel):
     order_item_id: int
     quantity: int = Field(gt=0)
 
-    
+
 def get_connection():
     return pymysql.connect(
         host="localhost",
@@ -1620,3 +1620,42 @@ def list_delivery_orders(status: str | None = None,
             "total_price": row["line_total"],
         })
     return list(orders.values())
+
+@app.get("/refunds")
+def list_refunds(
+    status: Literal["requested", "approved", "rejected"] = "requested" ,
+    current_user: dict = Depends(require_role(SALES_MANAGER))):
+    connection = get_connection()
+    try:
+        with connection.cursor() as cursor:
+            cursor.execute(
+                "SELECT refund_requests.id, orders.id AS order_id, "
+                "users.name AS customer_name, products.name AS product_name, "
+                "refund_requests.quantity, refund_requests.refund_amount, "
+                "refund_requests.status, refund_requests.created_at "
+                "FROM refund_requests "
+                "JOIN order_items ON order_items.id = refund_requests.order_item_id "
+                "JOIN orders ON orders.id = order_items.order_id "
+                "JOIN products ON products.id = order_items.product_id "
+                "JOIN users ON users.id = refund_requests.user_id "
+                "WHERE refund_requests.status = %s "
+                "ORDER BY refund_requests.created_at",
+                (status,),
+            )
+            rows = cursor.fetchall()
+
+            return [
+            {
+                "id": row["id"],
+                "order_id": row["order_id"],
+                "customer_name": row["customer_name"],
+                "product_name": row["product_name"],
+                "quantity": row["quantity"],
+                "refund_amount": str(row["refund_amount"]),
+                "status": row["status"],
+                "created_at": row["created_at"],
+            }
+            for row in rows
+        ]
+    finally:
+        connection.close()
