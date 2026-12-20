@@ -1511,7 +1511,66 @@ def delete_category(category_id: int, current_user: dict = Depends(require_role(
         connection.close()
     return Response(status_code=204)
 
+class RefundRequestCreate(BaseModel):
+    order_item_id: int
+    quantity: int = Field(gt=0)
 
+@app.post("/orders/{order_id}/refunds", status_code= 201)
+def refund_orders( order_id: int, body: RefundRequestCreate, current_user=Depends(get_current_user)):
+        connection = get_connection()
+        try:
+            with connection.cursor() as cursor:
+                cursor.execute(
+                    "SELECT order_items.id, order_items.quantity, order_items.unit_price, " \
+                    "orders.status, orders.created_at " \
+                    "FROM order_items " \
+                    "JOIN orders ON orders.id = order_items.order_id " \
+                    "WHERE order_items.id = %s AND orders.id = %s AND orders.user_id = %s ",
+                    (body.order_item_id, order_id, current_user["id"])
+                )
+                item = cursor.fetchone()
+
+                if item is None:
+                    raise HTTPException(status_code=404, detail="Order item not found")
+                
+                if item["status"] != ORDER_DELIVERED:
+                    raise HTTPException(status_code=400, detail="Only delivered products can be refunded")
+
+                if datetime.now() - item["created_at"] > timedelta(days=30):
+                    raise HTTPException(status_code=400, detail="Refund window of 30 days has passed")
+
+                cursor.execute(
+                    "SELECT COALESCE(SUM(quantity), 0) AS already_requested "
+                    "FROM refund_requests "
+                    "WHERE order_item_id = %s AND status <> 'rejected'",
+                    (body.order_item_id,),
+                )
+                already_requested = cursor.fetchone()["already_requested"]
+
+                if body.quantity > item["quantity"] - already_requested:
+                    raise HTTPException(status_code=400, detail="Refund quantity exceeds what can still be returned")
+
+                refund_amount = item["unit_price"] * body.quantity
+                cursor.execute(
+                    "INSERT INTO refund_requests (order_item_id, user_id, quantity, refund_amount) "
+                    "VALUES (%s, %s, %s, %s)",
+                    (body.order_item_id, current_user["id"], body.quantity, refund_amount),
+                )
+                refund_id = cursor.lastrowid
+
+            connection.commit()
+            return {
+                "refund_id": refund_id,
+                "order_item_id": body.order_item_id,
+                "quantity": body.quantity,
+                "refund_amount": str(refund_amount),
+                "status": "requested",
+            }
+
+        finally:
+            connection.close()
+           
+       
 @app.get("/deliveries/orders")
 def list_delivery_orders(status: str | None = None,
                          current_user: dict = Depends(require_role(PRODUCT_MANAGER))):
