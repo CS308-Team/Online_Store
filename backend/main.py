@@ -106,6 +106,12 @@ class CategoryRequest(BaseModel):
 
 NEXT_STATUS = {"processing":"in-transit", "in-transit":"delivered"}
 
+
+class RefundRequestCreate(BaseModel):
+    order_item_id: int
+    quantity: int = Field(gt=0)
+
+    
 def get_connection():
     return pymysql.connect(
         host="localhost",
@@ -1510,10 +1516,6 @@ def delete_category(category_id: int, current_user: dict = Depends(require_role(
     finally:
         connection.close()
     return Response(status_code=204)
-
-class RefundRequestCreate(BaseModel):
-    order_item_id: int
-    quantity: int = Field(gt=0)
 
 @app.post("/orders/{order_id}/refunds", status_code= 201)
 def refund_orders( order_id: int, body: RefundRequestCreate, current_user=Depends(get_current_user)):
