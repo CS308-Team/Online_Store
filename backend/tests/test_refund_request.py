@@ -19,6 +19,12 @@ class RefundCursor:
         self.queries = []
         self.lastrowid = 9
 
+    def __enter__(self):
+        return self
+
+    def __exit__(self, *exc):
+        return False
+
     def execute(self, query, params=None):
         self.queries.append((query, params))
 
