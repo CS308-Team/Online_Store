@@ -130,12 +130,11 @@ CREATE TABLE refund_requests(
     id INT AUTO_INCREMENT PRIMARY KEY,
     order_item_id INT NOT NULL,
     user_id INT NOT NULL,
-    quantity INT NOT NULL,
+    quantity INT NOT NULL CHECK (quantity > 0),
     refund_amount DECIMAL(10, 2) NOT NULL,
     status  VARCHAR(20) NOT NULL DEFAULT 'requested' ,
     created_at DATETIME NOT NULL DEFAULT CURRENT_TIMESTAMP,
-    decided_at DATETIME NULL
-
+    decided_at DATETIME NULL,
     FOREIGN KEY (order_item_id) REFERENCES order_items(id),
     FOREIGN KEY (user_id)       REFERENCES users(id)
 );

@@ -106,6 +106,12 @@ class CategoryRequest(BaseModel):
 
 NEXT_STATUS = {"processing":"in-transit", "in-transit":"delivered"}
 
+
+class RefundRequestCreate(BaseModel):
+    order_item_id: int
+    quantity: int = Field(gt=0)
+
+
 def get_connection():
     return pymysql.connect(
         host="localhost",
@@ -1511,7 +1517,62 @@ def delete_category(category_id: int, current_user: dict = Depends(require_role(
         connection.close()
     return Response(status_code=204)
 
+@app.post("/orders/{order_id}/refunds", status_code= 201)
+def refund_orders( order_id: int, body: RefundRequestCreate, current_user=Depends(get_current_user)):
+        connection = get_connection()
+        try:
+            with connection.cursor() as cursor:
+                cursor.execute(
+                    "SELECT order_items.id, order_items.quantity, order_items.unit_price, " \
+                    "orders.status, orders.created_at " \
+                    "FROM order_items " \
+                    "JOIN orders ON orders.id = order_items.order_id " \
+                    "WHERE order_items.id = %s AND orders.id = %s AND orders.user_id = %s ",
+                    (body.order_item_id, order_id, current_user["id"])
+                )
+                item = cursor.fetchone()
 
+                if item is None:
+                    raise HTTPException(status_code=404, detail="Order item not found")
+                
+                if item["status"] != ORDER_DELIVERED:
+                    raise HTTPException(status_code=400, detail="Only delivered products can be refunded")
+
+                if datetime.now() - item["created_at"] > timedelta(days=30):
+                    raise HTTPException(status_code=400, detail="Refund window of 30 days has passed")
+
+                cursor.execute(
+                    "SELECT COALESCE(SUM(quantity), 0) AS already_requested "
+                    "FROM refund_requests "
+                    "WHERE order_item_id = %s AND status <> 'rejected'",
+                    (body.order_item_id,),
+                )
+                already_requested = cursor.fetchone()["already_requested"]
+
+                if body.quantity > item["quantity"] - already_requested:
+                    raise HTTPException(status_code=400, detail="Refund quantity exceeds what can still be returned")
+
+                refund_amount = item["unit_price"] * body.quantity
+                cursor.execute(
+                    "INSERT INTO refund_requests (order_item_id, user_id, quantity, refund_amount) "
+                    "VALUES (%s, %s, %s, %s)",
+                    (body.order_item_id, current_user["id"], body.quantity, refund_amount),
+                )
+                refund_id = cursor.lastrowid
+
+            connection.commit()
+            return {
+                "refund_id": refund_id,
+                "order_item_id": body.order_item_id,
+                "quantity": body.quantity,
+                "refund_amount": str(refund_amount),
+                "status": "requested",
+            }
+
+        finally:
+            connection.close()
+           
+       
 @app.get("/deliveries/orders")
 def list_delivery_orders(status: str | None = None,
                          current_user: dict = Depends(require_role(PRODUCT_MANAGER))):
@@ -1559,3 +1620,113 @@ def list_delivery_orders(status: str | None = None,
             "total_price": row["line_total"],
         })
     return list(orders.values())
+
+@app.get("/refunds")
+def list_refunds(
+    status: Literal["requested", "approved", "rejected"] = "requested" ,
+    current_user: dict = Depends(require_role(SALES_MANAGER))):
+    connection = get_connection()
+    try:
+        with connection.cursor() as cursor:
+            cursor.execute(
+                "SELECT refund_requests.id, orders.id AS order_id, "
+                "users.name AS customer_name, products.name AS product_name, "
+                "refund_requests.quantity, refund_requests.refund_amount, "
+                "refund_requests.status, refund_requests.created_at "
+                "FROM refund_requests "
+                "JOIN order_items ON order_items.id = refund_requests.order_item_id "
+                "JOIN orders ON orders.id = order_items.order_id "
+                "JOIN products ON products.id = order_items.product_id "
+                "JOIN users ON users.id = refund_requests.user_id "
+                "WHERE refund_requests.status = %s "
+                "ORDER BY refund_requests.created_at",
+                (status,),
+            )
+            rows = cursor.fetchall()
+
+            return [
+            {
+                "id": row["id"],
+                "order_id": row["order_id"],
+                "customer_name": row["customer_name"],
+                "product_name": row["product_name"],
+                "quantity": row["quantity"],
+                "refund_amount": str(row["refund_amount"]),
+                "status": row["status"],
+                "created_at": row["created_at"],
+            }
+            for row in rows
+        ]
+    finally:
+        connection.close()
+
+@app.patch("/refunds/{refund_id:int}/approve")
+def approve_refund(refund_id: int, current_user: dict = Depends(require_role(SALES_MANAGER))):
+    connection = get_connection()
+    try:
+        connection.begin()
+        with connection.cursor() as cursor:
+            cursor.execute(
+                "SELECT refund_requests.status, refund_requests.quantity, order_items.product_id "
+                "FROM refund_requests "
+                "JOIN order_items ON order_items.id = refund_requests.order_item_id "
+                "WHERE refund_requests.id = %s FOR UPDATE",
+                (refund_id,),
+            )
+            refund = cursor.fetchone()
+
+            if refund is None:
+                raise HTTPException(status_code=404, detail="Refund request not found")
+
+            if refund["status"] != "requested":
+                raise HTTPException(status_code=400, detail="Only requested refunds can be approved")
+
+            cursor.execute(
+                "UPDATE products SET quantity_in_stock = quantity_in_stock + %s WHERE id = %s",
+                (refund["quantity"], refund["product_id"]),
+            )
+            cursor.execute(
+                "UPDATE refund_requests SET status = 'approved', decided_at = NOW() WHERE id = %s",
+                (refund_id,),
+            )
+
+        connection.commit()
+        return {"refund_id": refund_id, "status": "approved"}
+    except Exception:
+        connection.rollback()
+        raise
+    finally:
+        connection.close()
+
+
+@app.patch("/refunds/{refund_id:int}/reject")
+def reject_refund(refund_id: int, current_user: dict = Depends(require_role(SALES_MANAGER))):
+    connection = get_connection()
+    try:
+        connection.begin()
+        with connection.cursor() as cursor:
+            cursor.execute(
+                "SELECT status FROM refund_requests WHERE id = %s FOR UPDATE",
+                (refund_id,),
+            )
+            refund = cursor.fetchone()
+
+            if refund is None:
+                raise HTTPException(status_code=404, detail="Refund request not found")
+
+            if refund["status"] != "requested":
+                raise HTTPException(status_code=400, detail="Only requested refunds can be rejected")
+
+            cursor.execute(
+                "UPDATE refund_requests SET status = 'rejected', decided_at = NOW() WHERE id = %s",
+                (refund_id,),
+            )
+
+        connection.commit()
+        return {"refund_id": refund_id, "status": "rejected"}
+    except Exception:
+        connection.rollback()
+        raise
+    finally:
+        connection.close()
+
