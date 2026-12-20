@@ -104,11 +104,12 @@ def test_customer_invoice_still_filtered_by_own_id(monkeypatch):
     assert order_params == (12, 42)
 
 
-def test_sales_manager_does_not_get_every_invoice(monkeypatch):
+def test_sales_manager_reads_any_customers_invoice(monkeypatch):  # SHOP-283
     cursor, _ = use_fake_db(monkeypatch)
     client.get("/orders/12/invoice", headers=auth_header(user_id=5, role="Sales Manager"))
-    _, order_params = cursor.queries[0]
-    assert order_params == (12, 5)
+    order_query, order_params = cursor.queries[0]
+    assert "orders.user_id = %s" not in order_query
+    assert order_params == (12,)  # the sales manager's own id is not used as a filter
 
 
 def test_product_manager_downloads_invoice_pdf(monkeypatch):
