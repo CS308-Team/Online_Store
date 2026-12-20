@@ -170,8 +170,7 @@ def test_orders_never_return_card_or_password(monkeypatch):
 # --- SHOP-156: order status field (processing, in-transit, delivered) ---
 
 def test_order_statuses_are_the_three_from_jira():
-    assert ORDER_STATUSES == ("processing", "in-transit", "delivered")
-
+    assert ORDER_STATUSES == ("processing", "in-transit", "delivered", "cancelled")
 
 def test_orders_returns_every_status_unchanged(monkeypatch):
     use_fake_db(monkeypatch)

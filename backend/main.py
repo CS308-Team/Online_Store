@@ -1,6 +1,6 @@
 import logging
 import os
-from datetime import datetime, timedelta, timezone
+from datetime import date, datetime, timedelta, timezone
 from decimal import ROUND_HALF_UP, Decimal
 from fastapi import FastAPI, HTTPException
 import pymysql
@@ -35,7 +35,8 @@ SUPPORT_AGENT = "Support Agent"
 ORDER_PROCESSING = "processing"
 ORDER_IN_TRANSIT = "in-transit"
 ORDER_DELIVERED = "delivered"
-ORDER_STATUSES = (ORDER_PROCESSING, ORDER_IN_TRANSIT, ORDER_DELIVERED)
+ORDER_CANCELLED = "cancelled"
+ORDER_STATUSES = (ORDER_PROCESSING, ORDER_IN_TRANSIT, ORDER_DELIVERED, ORDER_CANCELLED)
 app = FastAPI()
 
 
@@ -691,6 +692,47 @@ def change_status(order_id : int,  status_data : OrderStatusUpdate, current_user
         connection.close()
     return {"old_status": order_stat["status"], "new_status": status_data.status}
 
+@app.patch("/orders/{order_id:int}/cancel")
+def cancel_order(order_id: int, current_user: dict = Depends(get_current_user)):
+    connection = get_connection()
+    cursor = connection.cursor()
+    try:
+        connection.begin()
+
+        # lock the order row so a status change at the same time has to wait
+        cursor.execute("SELECT status, user_id FROM orders WHERE id = %s FOR UPDATE", (order_id,))
+        order = cursor.fetchone()
+        if order is None or order["user_id"] != current_user["id"]:
+            raise HTTPException(status_code=404, detail="Order not found")
+        if order["status"] != ORDER_PROCESSING:
+            raise HTTPException(status_code=400, detail="Only processing orders can be cancelled")
+
+        # give the products back to the stock (fixed order avoids deadlocks)
+        cursor.execute(
+            "SELECT product_id, quantity FROM order_items WHERE order_id = %s ORDER BY product_id",
+            (order_id,),
+        )
+        items = cursor.fetchall()
+        for item in items:
+            cursor.execute(
+                "UPDATE products SET quantity_in_stock = quantity_in_stock + %s, "
+                "sold_count = sold_count - %s WHERE id = %s",
+                (item["quantity"], item["quantity"], item["product_id"]),
+            )
+
+        cursor.execute("UPDATE orders SET status = %s WHERE id = %s", (ORDER_CANCELLED, order_id))
+        cursor.execute("UPDATE deliveries SET completed = TRUE WHERE order_id = %s", (order_id,))
+
+        connection.commit()
+        return {"order_id": order_id, "status": ORDER_CANCELLED, "returned_items": len(items)}
+    
+    except Exception:
+        connection.rollback()
+        raise
+    finally:
+        connection.close()
+
+
 def read_invoice(cursor, order_id: int, user_id: int | None) -> dict | None:
     """Invoice of one order if it belongs to user_id, otherwise None. Used by the endpoint and the e-mail.
     user_id=None reads the order whoever placed it (product manager, SHOP-226)."""
@@ -738,9 +780,10 @@ def read_invoice(cursor, order_id: int, user_id: int | None) -> dict | None:
 
 
 def find_invoice(order_id: int, current_user: dict) -> dict:
-    """SHOP-151, SHOP-226: a customer gets only their own invoice, a product manager gets any invoice.
-    Another customer's order answers 404 like a missing one, so order ids cannot be probed."""
-    owner_id = None if current_user["role"] == PRODUCT_MANAGER else current_user["id"]
+    """SHOP-151, SHOP-226, SHOP-283: a customer gets only their own invoice, a product manager and a
+    sales manager get any invoice. Another customer's order answers 404 like a missing one, so order
+    ids cannot be probed."""
+    owner_id = None if current_user["role"] in (PRODUCT_MANAGER, SALES_MANAGER) else current_user["id"]
     connection = get_connection()
     try:
         with connection.cursor() as cursor:
@@ -786,6 +829,94 @@ def list_invoices(current_user: dict = Depends(require_role(PRODUCT_MANAGER))):
     finally:
         connection.close()
     return invoices
+
+
+# SHOP-282 (story SHOP-259): the sales manager lists the invoices of a date range.
+# Both dates are included: 2026-11-30 also lists every order of the 30th.
+MAX_REPORT_DAYS = 366
+
+
+def check_date_range(start_date: date, end_date: date) -> tuple[datetime, datetime]:
+    """Returns (start, end_exclusive) for 'created_at >= start AND created_at < end_exclusive'."""
+    if start_date > end_date:
+        raise HTTPException(status_code=400, detail="start_date must not be after end_date")
+    start = datetime.combine(start_date, datetime.min.time())
+    end_exclusive = datetime.combine(end_date + timedelta(days=1), datetime.min.time())
+    return start, end_exclusive
+
+
+@app.get("/sales/invoices")
+def list_invoices_in_range(start_date: date, end_date: date,
+                           current_user: dict = Depends(require_role(SALES_MANAGER))):
+    start, end_exclusive = check_date_range(start_date, end_date)
+    connection = get_connection()
+    try:
+        with connection.cursor() as cursor:
+            cursor.execute(
+                "SELECT orders.id AS order_id, users.name AS customer_name, "
+                "orders.created_at, orders.total_price, orders.status "
+                "FROM orders JOIN users ON orders.user_id = users.id "
+                "WHERE orders.created_at >= %s AND orders.created_at < %s "
+                "ORDER BY orders.created_at DESC, orders.id DESC",
+                (start, end_exclusive),
+            )
+            invoices = cursor.fetchall()
+    finally:
+        connection.close()
+    return invoices
+
+
+# SHOP-285, SHOP-286 (story SHOP-260): revenue, cost and profit between two dates, plus one row per
+# day for the chart. Cancelled orders are not income. profit < 0 is a loss.
+# The cost of a product defaults to 50% of its price (SHOP-227); the COALESCE covers a product
+# whose cost is NULL.
+@app.get("/sales/revenue")
+def revenue_report(start_date: date, end_date: date,
+                   current_user: dict = Depends(require_role(SALES_MANAGER))):
+    start, end_exclusive = check_date_range(start_date, end_date)
+    if (end_date - start_date).days >= MAX_REPORT_DAYS:
+        raise HTTPException(status_code=400, detail=f"The date range can be at most {MAX_REPORT_DAYS} days")
+
+    connection = get_connection()
+    try:
+        with connection.cursor() as cursor:
+            cursor.execute(
+                "SELECT DATE(orders.created_at) AS day, "
+                "SUM(order_items.unit_price * order_items.quantity) AS revenue, "
+                "SUM(COALESCE(products.cost, order_items.unit_price * 0.5) * order_items.quantity) AS cost "
+                "FROM orders "
+                "JOIN order_items ON order_items.order_id = orders.id "
+                "JOIN products ON products.id = order_items.product_id "
+                "WHERE orders.created_at >= %s AND orders.created_at < %s AND orders.status <> %s "
+                "GROUP BY DATE(orders.created_at) ORDER BY day",
+                (start, end_exclusive, ORDER_CANCELLED),
+            )
+            rows = cursor.fetchall()
+    finally:
+        connection.close()
+
+    rows_by_day = {row["day"]: row for row in rows}
+    days = []
+    total_revenue = Decimal("0")
+    total_cost = Decimal("0")
+    day = start_date
+    while day <= end_date:  # days without orders are listed too, so the chart has no gaps
+        row = rows_by_day.get(day)
+        revenue = to_cents(row["revenue"]) if row else Decimal("0.00")
+        cost = to_cents(row["cost"]) if row else Decimal("0.00")
+        days.append({"date": day, "revenue": revenue, "cost": cost, "profit": revenue - cost})
+        total_revenue += revenue
+        total_cost += cost
+        day += timedelta(days=1)
+
+    return {
+        "start_date": start_date,
+        "end_date": end_date,
+        "revenue": total_revenue,
+        "cost": total_cost,
+        "profit": total_revenue - total_cost,
+        "days": days,
+    }
 
 
 # SHOP-152, SHOP-153, SHOP-155 (story SHOP-89): build the PDF and e-mail it after the order is saved.
