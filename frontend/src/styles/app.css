@@ -448,3 +448,16 @@ a.cart-line-name:hover { text-decoration: underline; text-underline-offset: 4px;
 
 /* SHOP-366: only a few left */
 .text-low { color: var(--danger); font-weight: 600; }
+
+/* ---- Wish list (SHOP-273, SHOP-274) ---- */
+.product-card-wrap { position: relative; display: flex; }
+.product-card-wrap > .product-card { flex: 1; }
+.wishlist-heart-wrap { position: absolute; top: var(--space-3); right: var(--space-3); display: flex; flex-direction: column; align-items: flex-end; gap: var(--space-1); }
+.wishlist-heart { width: 38px; height: 38px; border-radius: 50%; border: 1px solid var(--line); background: var(--paper); color: var(--ink); display: grid; place-items: center; cursor: pointer; transition: transform .12s, border-color .12s; }
+.wishlist-heart:hover { border-color: var(--ink); transform: scale(1.06); }
+.wishlist-heart svg, .wishlist-btn svg { fill: none; stroke: currentColor; stroke-width: 1.8; }
+.wishlist-heart.is-on, .wishlist-btn.is-on { color: var(--danger); }
+.wishlist-heart.is-on svg, .wishlist-btn.is-on svg { fill: currentColor; }
+.wishlist-heart-wrap .wishlist-error { background: var(--paper); padding: 2px 6px; border-radius: var(--radius); max-width: 180px; text-align: right; }
+.wishlist-full-wrap { display: flex; flex-direction: column; gap: var(--space-1); margin-top: var(--space-3); }
+.wishlist-btn { display: inline-flex; align-items: center; gap: var(--space-2); align-self: flex-start; }
