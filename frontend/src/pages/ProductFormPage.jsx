@@ -122,13 +122,14 @@ export default function ProductFormPage() {
         </fieldset>
 
         <fieldset className="card product-form-section">
-          <legend className="mono-xs">Price and stock</legend>
+          <legend className="mono-xs">Cost and stock</legend>
+          <p className="mono-xs product-form-note">The price is set by the sales manager.</p>
           <div className="product-form-row">
-            <FormField label="Price (₺)" type="number" inputMode="decimal" min="0" step="0.01" {...field("price")} />
             <FormField label="Cost (₺)" type="number" inputMode="decimal" min="0" step="0.01"
-                       placeholder="Defaults to 50% of price" {...field("cost")} />
+                       placeholder="Optional"
+                       hint="Defaults to 50% of the first price set by the sales manager." {...field("cost")} />
+            <FormField label="Stock" type="number" inputMode="numeric" min="0" step="1" {...field("stock")} />
           </div>
-          <FormField label="Stock" type="number" inputMode="numeric" min="0" step="1" {...field("stock")} />
         </fieldset>
 
         <fieldset className="card product-form-section">

@@ -401,6 +401,7 @@ a.cart-line-name:hover { text-decoration: underline; text-underline-offset: 4px;
 .product-form .form-alert { margin: 0; }
 .product-form-section { margin: 0; padding: var(--space-5) var(--space-5) var(--space-2); min-width: 0; }
 .product-form-section legend { padding: 0 var(--space-2); margin-left: calc(-1 * var(--space-2)); }
+.product-form-note { margin: 0 0 var(--space-4); color: var(--ink-soft); }
 .product-form-row { display: grid; grid-template-columns: 1fr 1fr; gap: var(--space-4); }
 .product-form .textarea.invalid, .product-form .select.invalid { border-color: var(--danger); }
 .product-form-actions { display: flex; gap: var(--space-3); }
