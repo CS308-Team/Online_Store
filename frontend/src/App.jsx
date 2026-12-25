@@ -27,6 +27,7 @@ import RoleHomePage from "./pages/RoleHomePage";
 import SalesInvoicesPage from "./pages/SalesInvoicesPage";
 import SalesRevenuePage from "./pages/SalesRevenuePage";
 import SearchPage from "./pages/SearchPage";
+import WishlistPage from "./pages/WishlistPage";
 
 // Sales manager pages that exist so far, linked from the sales dashboard
 const SALES_LINKS = [
@@ -56,6 +57,7 @@ export default function App() {
             <Route path="/invoice/:orderId" element={<InvoicePage />} />
             <Route path="/profile" element={<ProfilePage />} />
             <Route path="/orders" element={<OrderHistoryPage />} />
+            <Route path="/wishlist" element={<WishlistPage />} />
           </Route>
           <Route element={<RoleRoute allowed={["Sales Manager"]} />}>
             <Route path="/sales" element={<RoleHomePage title="Sales dashboard"

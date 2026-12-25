@@ -10,6 +10,7 @@ import RecordArt from "../components/RecordArt";
 import StarRating from "../components/StarRating";
 import VinylLoader from "../components/VinylLoader";
 import { stockLabel } from "../utils/stock";
+import WishlistButton from "../components/WishlistButton";
 
 // SHOP-100: Product detail page with all product properties.
 // SHOP-101: Stock count, "Out of stock" label, Add to cart disabled when stock is 0.
@@ -100,6 +101,8 @@ function ProductDetail({ product, category }) {
           </p>
 
           <AddToCart product={product} stock={stock} />
+          {/* SHOP-273: save the product to the wish list */}
+          <WishlistButton product={product} />
 
           <hr className="divider" />
 
