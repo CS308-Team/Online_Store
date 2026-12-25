@@ -6,6 +6,7 @@ import { ROLE_LABEL, homePathFor, menuFor } from "../auth/roles";
 import wordmarkUrl from "../assets/brand/wordmark.svg";
 import SearchBar from "./SearchBar";
 import CategoryMenu from "./CategoryMenu";
+import NotificationMenu from "./NotificationMenu";
 
 // Top bar of the site: logo, search bar (SHOP-98), log in / log out (SHOP-108).
 export default function Header() {
@@ -54,6 +55,8 @@ export default function Header() {
               })}
               {auth.role === "Customer"
                 ? <>
+                    {/* SHOP-277: wish list discount notifications */}
+                    <NotificationMenu token={auth.token} />
                     <NavLink to="/orders" className="mono header-menu-link">Orders</NavLink>
                     <NavLink to="/profile" className="mono header-menu-link">Profile</NavLink>
                   </>
