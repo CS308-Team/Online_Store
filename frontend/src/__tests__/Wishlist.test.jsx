@@ -141,7 +141,7 @@ describe("Wish list page (SHOP-274)", () => {
     expect(await screen.findByRole("link", { name: "Kind of Blue" })).toBeTruthy();
     expect(screen.getByRole("link", { name: "Rumours" }).getAttribute("href")).toBe("/products/6");
     expect(screen.getByText("2 products")).toBeTruthy();
-    expect(screen.getByText("In stock")).toBeTruthy();
+    expect(screen.getByText(/^In stock/)).toBeTruthy(); // "In stock" or "In stock: 20" (SHOP-366)
     expect(screen.getByText("Out of stock")).toBeTruthy();
   });
 
