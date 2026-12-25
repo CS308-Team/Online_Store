@@ -3,12 +3,12 @@ import { Link, useNavigate, useParams } from "react-router-dom";
 import { getCategories } from "../api/catalog";
 import { getProduct } from "../api/products";
 import { useCart } from "../cart/useCart";
+import Price from "../components/Price";
 import ProductReviews from "../components/ProductReviews";
 import QuantityStepper from "../components/QuantityStepper";
 import RecordArt from "../components/RecordArt";
 import StarRating from "../components/StarRating";
 import VinylLoader from "../components/VinylLoader";
-import { formatPrice } from "../utils/format";
 import { stockLabel } from "../utils/stock";
 
 // SHOP-100: Product detail page with all product properties.
@@ -93,7 +93,7 @@ function ProductDetail({ product, category }) {
             </a>
           )}
 
-          <p className="product-detail-price">{formatPrice(product.price)}</p>
+          <p className="product-detail-price"><Price product={product} /></p>
 
           <p id="stock-status" className={"mono-xs product-stock " + stockText.className}>
             {stockText.text}

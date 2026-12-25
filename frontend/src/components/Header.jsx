@@ -1,3 +1,4 @@
+import { startTransition } from "react";
 import { Link, NavLink, useLocation, useNavigate, useSearchParams } from "react-router-dom";
 import { useAuth } from "../auth/useAuth";
 import { useCart } from "../cart/useCart";
@@ -6,6 +7,7 @@ import { ROLE_LABEL, homePathFor, menuFor } from "../auth/roles";
 import wordmarkUrl from "../assets/brand/wordmark.svg";
 import SearchBar from "./SearchBar";
 import CategoryMenu from "./CategoryMenu";
+import NotificationMenu from "./NotificationMenu";
 
 // Top bar of the site: logo, search bar (SHOP-98), log in / log out (SHOP-108).
 export default function Header() {
@@ -20,9 +22,15 @@ export default function Header() {
   const [params] = useSearchParams();
   const urlQuery = location.pathname === "/search" ? params.get("q") ?? "" : "";
 
+  // SHOP-370: the router changes pages in a transition, so logging out in the same
+  // transition shows the home page and the logged-out header together. Otherwise the
+  // route guard of the page being left sends the user to the login page first, with
+  // that page saved as the return page for whoever logs in next.
   const handleLogout = () => {
-    logout();
-    navigate("/", { replace: true });
+    startTransition(() => {
+      navigate("/", { replace: true });
+      logout();
+    });
   };
 
   return (
@@ -54,6 +62,8 @@ export default function Header() {
               })}
               {auth.role === "Customer"
                 ? <>
+                    {/* SHOP-277: wish list discount notifications */}
+                    <NotificationMenu token={auth.token} />
                     <NavLink to="/orders" className="mono header-menu-link">Orders</NavLink>
                     <NavLink to="/profile" className="mono header-menu-link">Profile</NavLink>
                   </>

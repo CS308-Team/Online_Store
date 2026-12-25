@@ -1,8 +1,9 @@
 import { isMissingEndpoint } from "./apiErrors";
 
 // SHOP-176: The product form. Requirement 9 fields plus cost (requirement 11).
+// SHOP-255: no price here. Requirement 11 gives the price to the sales manager.
 export const PRODUCT_FIELDS = [
-  "name", "model", "serialNumber", "description", "stock", "price",
+  "name", "model", "serialNumber", "description", "stock",
   "warrantyStatus", "distributor", "categoryId", "cost",
 ];
 
@@ -18,7 +19,6 @@ export function fromProduct(p) {
     serialNumber: text(p.serial_number),
     description: text(p.description),
     stock: text(p.quantity_in_stock),
-    price: text(p.price),
     warrantyStatus: text(p.warranty_status),
     distributor: text(p.distributor),
     categoryId: text(p.category_id),
@@ -35,7 +35,6 @@ export function toProductPayload(v) {
     serial_number: v.serialNumber.trim(),
     description: v.description.trim(),
     quantity_in_stock: Number(v.stock),
-    price: Number(v.price),
     warranty_status: v.warrantyStatus.trim(),
     distributor: v.distributor.trim(),
     category_id: Number(v.categoryId),
@@ -76,11 +75,6 @@ export function validateProduct(values) {
 
   if (!values.categoryId) errors.categoryId = "Choose a category.";
 
-  const price = values.price.trim();
-  if (!price) errors.price = "Enter the price.";
-  else if (!/^\d+(\.\d{1,2})?$/.test(price)) errors.price = "Enter a price like 249.99.";
-  else if (Number(price) <= 0) errors.price = "Price must be more than 0.";
-
   const stock = values.stock.trim();
   if (!stock) errors.stock = "Enter the stock.";
   else if (!/^\d+$/.test(stock)) errors.stock = "Stock must be a whole number, 0 or more.";
@@ -95,7 +89,7 @@ export function validateProduct(values) {
 // message is shown next to the field.
 const SERVER_FIELDS = {
   name: "name", model: "model", serial_number: "serialNumber", description: "description",
-  quantity_in_stock: "stock", price: "price", warranty_status: "warrantyStatus",
+  quantity_in_stock: "stock", warranty_status: "warrantyStatus",
   distributor: "distributor", category_id: "categoryId", cost: "cost",
 };
 

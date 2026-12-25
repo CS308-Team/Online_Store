@@ -132,7 +132,7 @@ export default function ProductStockPage() {
                     <td className="mono-xs">#{p.id}</td>
                     <td>{p.name}{p.model && <div className="mono-xs">{p.model}</div>}</td>
                     <td className="muted">{p.category}</td>
-                    <td>{formatPrice(p.price)}</td>
+                    <td>{p.price == null ? <span className="muted">No price yet</span> : formatPrice(p.price)}</td>
                     <td><StockCell product={p} onSave={saveStock} /></td>
                     <td>
                       {LEVEL_TAG[level]
