@@ -10,12 +10,14 @@ CREATE TABLE products (
     serial_number     VARCHAR(100)   NOT NULL UNIQUE,
     description       TEXT           NOT NULL,
     quantity_in_stock INT            NOT NULL DEFAULT 0,
-    price             DECIMAL(10, 2) NOT NULL,
+    price             DECIMAL(10, 2) NULL,     -- SHOP-255: NULL until the sales manager sets it
     warranty_status   VARCHAR(100)   NOT NULL,
     distributor       VARCHAR(200)   NOT NULL,
     sold_count        INT            NOT NULL DEFAULT 0,
-    cost              DECIMAL(10, 2) NOT NULL DEFAULT (price * 0.5), -- SHOP-227: defaults to 50% of price
+    cost              DECIMAL(10, 2) NULL DEFAULT (price * 0.5), -- SHOP-227: 50% of price; SHOP-255: NULL until priced
     is_active         BOOLEAN        NOT NULL DEFAULT TRUE,          -- SHOP-228: FALSE = deactivated (SHOP-230)
+    original_price    DECIMAL(10, 2) NULL,                           -- SHOP-271: price before the discount, NULL when none
+    discount_rate     DECIMAL(5, 2)  NOT NULL DEFAULT 0,             -- SHOP-271: percent, 0 = no discount
     category_id       INT            NOT NULL, -- this line is for linking products to categories
     FOREIGN KEY (category_id) REFERENCES categories(id) -- we made category_id product's foreign key 
 );
@@ -97,4 +99,42 @@ CREATE TABLE reviews (
     UNIQUE (user_id, product_id),     -- her müşteri bir ürüne bir kez
     FOREIGN KEY (user_id)    REFERENCES users(id)    ON DELETE CASCADE,
     FOREIGN KEY (product_id) REFERENCES products(id) ON DELETE CASCADE
+);
+-- SHOP-275 (story SHOP-257): products a customer saved to buy later
+CREATE TABLE wishlist_items (
+    id         INT AUTO_INCREMENT PRIMARY KEY,
+    user_id    INT NOT NULL,
+    product_id INT NOT NULL,
+    created_at DATETIME NOT NULL DEFAULT CURRENT_TIMESTAMP,
+    UNIQUE (user_id, product_id),     -- a product is in a wish list at most once
+    FOREIGN KEY (user_id)    REFERENCES users(id)    ON DELETE CASCADE,
+    FOREIGN KEY (product_id) REFERENCES products(id) ON DELETE CASCADE
+);
+
+-- SHOP-278 (story SHOP-258): "a product in your wish list is discounted"
+CREATE TABLE notifications (
+    id         INT AUTO_INCREMENT PRIMARY KEY,
+    user_id    INT NOT NULL,
+    product_id INT NOT NULL,
+    message    VARCHAR(500)   NOT NULL,
+    old_price  DECIMAL(10, 2) NOT NULL,
+    new_price  DECIMAL(10, 2) NOT NULL,
+    is_read    BOOLEAN NOT NULL DEFAULT FALSE,
+    email_sent BOOLEAN NOT NULL DEFAULT FALSE,  -- SHOP-279
+    created_at DATETIME NOT NULL DEFAULT CURRENT_TIMESTAMP,
+    FOREIGN KEY (user_id)    REFERENCES users(id)    ON DELETE CASCADE,
+    FOREIGN KEY (product_id) REFERENCES products(id) ON DELETE CASCADE
+);
+
+CREATE TABLE refund_requests(
+    id INT AUTO_INCREMENT PRIMARY KEY,
+    order_item_id INT NOT NULL,
+    user_id INT NOT NULL,
+    quantity INT NOT NULL CHECK (quantity > 0),
+    refund_amount DECIMAL(10, 2) NOT NULL,
+    status  VARCHAR(20) NOT NULL DEFAULT 'requested' ,
+    created_at DATETIME NOT NULL DEFAULT CURRENT_TIMESTAMP,
+    decided_at DATETIME NULL,
+    FOREIGN KEY (order_item_id) REFERENCES order_items(id),
+    FOREIGN KEY (user_id)       REFERENCES users(id)
 );

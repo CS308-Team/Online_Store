@@ -18,7 +18,7 @@ PRODUCT_ROW = {
 BODY = {
     "name": "Blue Train", "model": "LP-BT", "serial_number": "SN-VR-0009",
     "description": "John Coltrane jazz album on vinyl", "quantity_in_stock": 7,
-    "price": 249.99, "warranty_status": "No warranty", "distributor": "Groove Records",
+    "warranty_status": "No warranty", "distributor": "Groove Records",
     "category_id": 2, "cost": None,
 }
 
@@ -82,16 +82,31 @@ def queries_with(cursor, text):
 # Answers to the SELECTs of a successful create: category exists, serial is free, saved row
 CREATE_OK = [{"id": 2}, None, dict(PRODUCT_ROW)]
 # Answers to the SELECTs of a successful edit: product exists, category exists, serial is free, saved row
-UPDATE_OK = [{"id": 9}, {"id": 2}, None, dict(PRODUCT_ROW)]
+UPDATE_OK = [{"id": 9, "price": Decimal("249.99")}, {"id": 2}, None, dict(PRODUCT_ROW)]
 
 
 # --- SHOP-227: cost field, 50% of price by default, only for the product manager ---
 
-def test_empty_cost_defaults_to_half_the_price(monkeypatch):
+def test_new_product_without_cost_keeps_cost_empty(monkeypatch):
+    # SHOP-255: no price yet, so no 50% either; the sales manager's first price fills it in
     cursor, _ = use_fake_db(monkeypatch, CREATE_OK)
     client.post("/products", json=BODY, headers=auth())
     _, params = queries_with(cursor, "INSERT INTO products")[0]
-    assert params[-1] == Decimal("125.00")  # 249.99 / 2 = 124.995 → 125.00, same as the DB default
+    assert params[-1] is None
+
+
+def test_edit_without_cost_uses_half_of_the_current_price(monkeypatch):
+    cursor, _ = use_fake_db(monkeypatch, UPDATE_OK)
+    client.put("/products/9", json=BODY, headers=auth())
+    _, params = queries_with(cursor, "UPDATE products SET")[0]
+    assert params[-2] == Decimal("125.00")  # 249.99 / 2 = 124.995 → 125.00, same as the DB default
+
+
+def test_edit_without_cost_on_unpriced_product_keeps_cost_empty(monkeypatch):
+    cursor, _ = use_fake_db(monkeypatch, [{"id": 9, "price": None}, {"id": 2}, None, dict(PRODUCT_ROW)])
+    client.put("/products/9", json=BODY, headers=auth())
+    _, params = queries_with(cursor, "UPDATE products SET")[0]
+    assert params[-2] is None
 
 
 def test_typed_cost_is_saved(monkeypatch):
@@ -156,7 +171,7 @@ def test_search_and_category_only_list_active_products(monkeypatch):
     cursor, _ = use_fake_db(monkeypatch)
     client.get("/products", params={"search": "jazz", "category_name": "Vinyl"})
     query, params = cursor.queries[0]
-    assert "products.is_active = TRUE AND categories.name = %s AND" in query
+    assert "products.is_active = TRUE AND products.price IS NOT NULL AND categories.name = %s AND" in query
     assert params == ["Vinyl", "%jazz%", "%jazz%"]
 
 
@@ -194,8 +209,8 @@ def test_create_product_returns_201_and_the_saved_product(monkeypatch):
     assert response.json()["id"] == 9
     assert response.json()["cost"] == 125.0
     _, params = queries_with(cursor, "INSERT INTO products")[0]
-    assert params[:9] == ("Blue Train", "LP-BT", "SN-VR-0009", "John Coltrane jazz album on vinyl", 7,
-                          Decimal("249.99"), "No warranty", "Groove Records", 2)
+    assert params[:8] == ("Blue Train", "LP-BT", "SN-VR-0009", "John Coltrane jazz album on vinyl", 7,
+                          "No warranty", "Groove Records", 2)
     assert connection.committed and connection.closed
 
 
@@ -211,15 +226,23 @@ def test_sales_manager_cannot_create_product():
     assert client.post("/products", json=BODY, headers=auth("Sales Manager")).status_code == 403
 
 
-def test_price_must_be_more_than_zero():
-    response = client.post("/products", json={**BODY, "price": 0}, headers=auth())
-    assert response.status_code == 422
-    assert response.json()["detail"][0]["loc"][-1] == "price"
+# --- SHOP-255: the product manager no longer sets the price (requirement 11) ---
+
+def test_create_saves_no_price_even_if_one_is_sent(monkeypatch):
+    cursor, _ = use_fake_db(monkeypatch, CREATE_OK)
+    response = client.post("/products", json={**BODY, "price": 10}, headers=auth())
+    assert response.status_code == 201
+    query, params = queries_with(cursor, "INSERT INTO products")[0]
+    assert "price" not in query
+    assert 10 not in params
 
 
-def test_price_with_more_than_two_decimals_returns_422():
-    response = client.post("/products", json={**BODY, "price": 9.999}, headers=auth())
-    assert response.status_code == 422
+def test_edit_does_not_change_the_price(monkeypatch):
+    cursor, _ = use_fake_db(monkeypatch, UPDATE_OK)
+    response = client.put("/products/9", json={**BODY, "price": 10}, headers=auth())
+    assert response.status_code == 200
+    query, _ = queries_with(cursor, "UPDATE products SET")[0]
+    assert "price" not in query
 
 
 def test_stock_cannot_be_negative():
@@ -230,7 +253,7 @@ def test_stock_cannot_be_negative():
 
 def test_every_requirement_9_field_is_required():
     for field in ("name", "model", "serial_number", "description", "quantity_in_stock",
-                  "price", "warranty_status", "distributor", "category_id"):
+                  "warranty_status", "distributor", "category_id"):
         body = {k: v for k, v in BODY.items() if k != field}
         response = client.post("/products", json=body, headers=auth())
         assert response.status_code == 422, field

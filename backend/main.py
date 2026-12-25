@@ -1,6 +1,6 @@
 import logging
 import os
-from datetime import datetime, timedelta, timezone
+from datetime import date, datetime, timedelta, timezone
 from decimal import ROUND_HALF_UP, Decimal
 from fastapi import FastAPI, HTTPException
 import pymysql
@@ -9,11 +9,11 @@ import bcrypt
 import jwt
 from dotenv import load_dotenv
 from pydantic import BaseModel, EmailStr, Field
-from fastapi import Depends, FastAPI, HTTPException, Query, Response
+from fastapi import BackgroundTasks, Depends, FastAPI, HTTPException, Query, Response
 from fastapi.security import HTTPAuthorizationCredentials, HTTPBearer
 from typing import Literal
 
-from invoice_mail import build_invoice_pdf, send_invoice_email
+from invoice_mail import build_invoice_pdf, money, send_discount_email, send_invoice_email
 
 load_dotenv()
 
@@ -35,7 +35,8 @@ SUPPORT_AGENT = "Support Agent"
 ORDER_PROCESSING = "processing"
 ORDER_IN_TRANSIT = "in-transit"
 ORDER_DELIVERED = "delivered"
-ORDER_STATUSES = (ORDER_PROCESSING, ORDER_IN_TRANSIT, ORDER_DELIVERED)
+ORDER_CANCELLED = "cancelled"
+ORDER_STATUSES = (ORDER_PROCESSING, ORDER_IN_TRANSIT, ORDER_DELIVERED, ORDER_CANCELLED)
 app = FastAPI()
 
 
@@ -76,14 +77,24 @@ class OrderStatusUpdate(BaseModel):
 class StockQuantity(BaseModel):
     stock : int = Field(ge=0)
 
+# SHOP-268: the price the sales manager sets
+class PriceRequest(BaseModel):
+    price: Decimal = Field(gt=0, max_digits=10, decimal_places=2)
+
+# SHOP-271, SHOP-272: the products and the discount percent. 0 ends the discount;
+# 100 is not allowed, a product is never free (the price stays above 0).
+class DiscountRequest(BaseModel):
+    product_ids: list[int] = Field(min_length=1)
+    rate: Decimal = Field(ge=0, lt=100, max_digits=5, decimal_places=2)
+
 # SHOP-229: requirement 9 fields plus category and cost. Lengths follow the products table.
+# SHOP-255: no price here, requirement 11 gives the price to the sales manager (PATCH .../price).
 class ProductRequest(BaseModel):
     name: str = Field(min_length=1, max_length=200)
     model: str = Field(min_length=1, max_length=100)
     serial_number: str = Field(min_length=1, max_length=100)
     description: str = Field(min_length=1)
     quantity_in_stock: int = Field(ge=0)
-    price: Decimal = Field(gt=0, max_digits=10, decimal_places=2)
     warranty_status: str = Field(min_length=1, max_length=100)
     distributor: str = Field(min_length=1, max_length=200)
     category_id: int
@@ -94,6 +105,12 @@ class CategoryRequest(BaseModel):
     name: str = Field(min_length=1, max_length=100)
 
 NEXT_STATUS = {"processing":"in-transit", "in-transit":"delivered"}
+
+
+class RefundRequestCreate(BaseModel):
+    order_item_id: int
+    quantity: int = Field(gt=0)
+
 
 def get_connection():
     return pymysql.connect(
@@ -166,6 +183,12 @@ def get_optional_user(credentials: HTTPAuthorizationCredentials | None = Depends
 def is_product_manager(user: dict | None) -> bool:
     return user is not None and user["role"] == PRODUCT_MANAGER
 
+
+def sees_unpriced(user: dict | None) -> bool:
+    """SHOP-255: a new product has no price until the sales manager sets one.
+    Only the two managers see it before that; customers and visitors never do."""
+    return user is not None and user["role"] in (PRODUCT_MANAGER, SALES_MANAGER)
+
 class CartItemRequest(BaseModel):
     product_id: int
     quantity: int = Field(ge=1)
@@ -188,11 +211,16 @@ class ModerateRequest(BaseModel):
     action: Literal["approve", "reject"]
 
 
+NOT_ON_SALE = "This product has no price yet and cannot be bought"
+
+
 def get_stock(cursor, product_id: int) -> int:
-    cursor.execute("SELECT quantity_in_stock FROM products WHERE id = %s", (product_id,))
+    cursor.execute("SELECT quantity_in_stock, price FROM products WHERE id = %s", (product_id,))
     row = cursor.fetchone()
     if row is None:
         raise HTTPException(status_code=404, detail="Product not found")
+    if row["price"] is None:
+        raise HTTPException(status_code=400, detail=NOT_ON_SALE)  # SHOP-255
     return row["quantity_in_stock"]
 
 def get_cart_quantity(cursor, user_id: int, product_id: int) -> int:
@@ -291,6 +319,8 @@ def list_products(
     # Only the product manager's list (SHOP-175) asks for them with include_inactive=true.
     if not (include_inactive and manager):
         conditions.append("products.is_active = TRUE")
+    if not sees_unpriced(viewer):
+        conditions.append("products.price IS NOT NULL")  # SHOP-255: not on sale until priced
     if category_name is not None:
         conditions.append("categories.name = %s")
         params.append(category_name)
@@ -327,8 +357,8 @@ def get_product(product_id: int, viewer: dict | None = Depends(get_optional_user
         product = cursor.fetchone()
     connection.close()
 
-    if product is None:
-        raise HTTPException(status_code=404, detail="Product not found")
+    if product is None or (product["price"] is None and not sees_unpriced(viewer)):
+        raise HTTPException(status_code=404, detail="Product not found")  # SHOP-255
     if not is_product_manager(viewer):
         product.pop("cost", None)  # SHOP-227: cost is only for the product manager
     return product
@@ -513,10 +543,10 @@ def merge_cart(data: CartMergeRequest, current_user: dict = Depends(get_current_
     try:
         with connection.cursor() as cursor:
             for product_id, guest_qty in guest_totals.items():
-                cursor.execute("SELECT quantity_in_stock FROM products WHERE id = %s", (product_id,))
+                cursor.execute("SELECT quantity_in_stock, price FROM products WHERE id = %s", (product_id,))
                 row = cursor.fetchone()
-                if row is None:
-                    continue  # silinmiş ürün: atla
+                if row is None or row["price"] is None:
+                    continue  # silinmiş ürün ya da elle gönderilmiş fiyatsız ürün id'si (SHOP-255): atla
                 stock = row["quantity_in_stock"]
                 wanted = get_cart_quantity(cursor, current_user["id"], product_id) + guest_qty
                 final = min(wanted, stock)
@@ -562,6 +592,8 @@ def create_order(data: OrderRequest, current_user: dict = Depends(get_current_us
             product = cursor.fetchone()
             if product is None:
                 raise HTTPException(status_code=404, detail="Product not found")
+            if product["price"] is None:
+                raise HTTPException(status_code=400, detail=NOT_ON_SALE)  # SHOP-255
             if product["quantity_in_stock"] < item.quantity:
                 raise HTTPException(status_code=409, detail="Not enough stock")
             prices[item.product_id] = product["price"]
@@ -666,6 +698,47 @@ def change_status(order_id : int,  status_data : OrderStatusUpdate, current_user
         connection.close()
     return {"old_status": order_stat["status"], "new_status": status_data.status}
 
+@app.patch("/orders/{order_id:int}/cancel")
+def cancel_order(order_id: int, current_user: dict = Depends(get_current_user)):
+    connection = get_connection()
+    cursor = connection.cursor()
+    try:
+        connection.begin()
+
+        # lock the order row so a status change at the same time has to wait
+        cursor.execute("SELECT status, user_id FROM orders WHERE id = %s FOR UPDATE", (order_id,))
+        order = cursor.fetchone()
+        if order is None or order["user_id"] != current_user["id"]:
+            raise HTTPException(status_code=404, detail="Order not found")
+        if order["status"] != ORDER_PROCESSING:
+            raise HTTPException(status_code=400, detail="Only processing orders can be cancelled")
+
+        # give the products back to the stock (fixed order avoids deadlocks)
+        cursor.execute(
+            "SELECT product_id, quantity FROM order_items WHERE order_id = %s ORDER BY product_id",
+            (order_id,),
+        )
+        items = cursor.fetchall()
+        for item in items:
+            cursor.execute(
+                "UPDATE products SET quantity_in_stock = quantity_in_stock + %s, "
+                "sold_count = sold_count - %s WHERE id = %s",
+                (item["quantity"], item["quantity"], item["product_id"]),
+            )
+
+        cursor.execute("UPDATE orders SET status = %s WHERE id = %s", (ORDER_CANCELLED, order_id))
+        cursor.execute("UPDATE deliveries SET completed = TRUE WHERE order_id = %s", (order_id,))
+
+        connection.commit()
+        return {"order_id": order_id, "status": ORDER_CANCELLED, "returned_items": len(items)}
+    
+    except Exception:
+        connection.rollback()
+        raise
+    finally:
+        connection.close()
+
+
 def read_invoice(cursor, order_id: int, user_id: int | None) -> dict | None:
     """Invoice of one order if it belongs to user_id, otherwise None. Used by the endpoint and the e-mail.
     user_id=None reads the order whoever placed it (product manager, SHOP-226)."""
@@ -713,9 +786,10 @@ def read_invoice(cursor, order_id: int, user_id: int | None) -> dict | None:
 
 
 def find_invoice(order_id: int, current_user: dict) -> dict:
-    """SHOP-151, SHOP-226: a customer gets only their own invoice, a product manager gets any invoice.
-    Another customer's order answers 404 like a missing one, so order ids cannot be probed."""
-    owner_id = None if current_user["role"] == PRODUCT_MANAGER else current_user["id"]
+    """SHOP-151, SHOP-226, SHOP-283: a customer gets only their own invoice, a product manager and a
+    sales manager get any invoice. Another customer's order answers 404 like a missing one, so order
+    ids cannot be probed."""
+    owner_id = None if current_user["role"] in (PRODUCT_MANAGER, SALES_MANAGER) else current_user["id"]
     connection = get_connection()
     try:
         with connection.cursor() as cursor:
@@ -761,6 +835,94 @@ def list_invoices(current_user: dict = Depends(require_role(PRODUCT_MANAGER))):
     finally:
         connection.close()
     return invoices
+
+
+# SHOP-282 (story SHOP-259): the sales manager lists the invoices of a date range.
+# Both dates are included: 2026-11-30 also lists every order of the 30th.
+MAX_REPORT_DAYS = 366
+
+
+def check_date_range(start_date: date, end_date: date) -> tuple[datetime, datetime]:
+    """Returns (start, end_exclusive) for 'created_at >= start AND created_at < end_exclusive'."""
+    if start_date > end_date:
+        raise HTTPException(status_code=400, detail="start_date must not be after end_date")
+    start = datetime.combine(start_date, datetime.min.time())
+    end_exclusive = datetime.combine(end_date + timedelta(days=1), datetime.min.time())
+    return start, end_exclusive
+
+
+@app.get("/sales/invoices")
+def list_invoices_in_range(start_date: date, end_date: date,
+                           current_user: dict = Depends(require_role(SALES_MANAGER))):
+    start, end_exclusive = check_date_range(start_date, end_date)
+    connection = get_connection()
+    try:
+        with connection.cursor() as cursor:
+            cursor.execute(
+                "SELECT orders.id AS order_id, users.name AS customer_name, "
+                "orders.created_at, orders.total_price, orders.status "
+                "FROM orders JOIN users ON orders.user_id = users.id "
+                "WHERE orders.created_at >= %s AND orders.created_at < %s "
+                "ORDER BY orders.created_at DESC, orders.id DESC",
+                (start, end_exclusive),
+            )
+            invoices = cursor.fetchall()
+    finally:
+        connection.close()
+    return invoices
+
+
+# SHOP-285, SHOP-286 (story SHOP-260): revenue, cost and profit between two dates, plus one row per
+# day for the chart. Cancelled orders are not income. profit < 0 is a loss.
+# The cost of a product defaults to 50% of its price (SHOP-227); the COALESCE covers a product
+# whose cost is NULL.
+@app.get("/sales/revenue")
+def revenue_report(start_date: date, end_date: date,
+                   current_user: dict = Depends(require_role(SALES_MANAGER))):
+    start, end_exclusive = check_date_range(start_date, end_date)
+    if (end_date - start_date).days >= MAX_REPORT_DAYS:
+        raise HTTPException(status_code=400, detail=f"The date range can be at most {MAX_REPORT_DAYS} days")
+
+    connection = get_connection()
+    try:
+        with connection.cursor() as cursor:
+            cursor.execute(
+                "SELECT DATE(orders.created_at) AS day, "
+                "SUM(order_items.unit_price * order_items.quantity) AS revenue, "
+                "SUM(COALESCE(products.cost, order_items.unit_price * 0.5) * order_items.quantity) AS cost "
+                "FROM orders "
+                "JOIN order_items ON order_items.order_id = orders.id "
+                "JOIN products ON products.id = order_items.product_id "
+                "WHERE orders.created_at >= %s AND orders.created_at < %s AND orders.status <> %s "
+                "GROUP BY DATE(orders.created_at) ORDER BY day",
+                (start, end_exclusive, ORDER_CANCELLED),
+            )
+            rows = cursor.fetchall()
+    finally:
+        connection.close()
+
+    rows_by_day = {row["day"]: row for row in rows}
+    days = []
+    total_revenue = Decimal("0")
+    total_cost = Decimal("0")
+    day = start_date
+    while day <= end_date:  # days without orders are listed too, so the chart has no gaps
+        row = rows_by_day.get(day)
+        revenue = to_cents(row["revenue"]) if row else Decimal("0.00")
+        cost = to_cents(row["cost"]) if row else Decimal("0.00")
+        days.append({"date": day, "revenue": revenue, "cost": cost, "profit": revenue - cost})
+        total_revenue += revenue
+        total_cost += cost
+        day += timedelta(days=1)
+
+    return {
+        "start_date": start_date,
+        "end_date": end_date,
+        "revenue": total_revenue,
+        "cost": total_cost,
+        "profit": total_revenue - total_cost,
+        "days": days,
+    }
 
 
 # SHOP-152, SHOP-153, SHOP-155 (story SHOP-89): build the PDF and e-mail it after the order is saved.
@@ -1000,11 +1162,203 @@ def stock_update(product_id:int, stock_data : StockQuantity ,current_user: dict 
         connection.close()
 
 
-def product_cost(data: ProductRequest) -> Decimal:
-    """SHOP-227: the cost the product manager typed, or 50% of the price when left empty."""
+# SHOP-268 (story SHOP-255): requirement 11, the sales manager sets the price.
+@app.patch("/products/{product_id:int}/price")
+def price_update(product_id: int, data: PriceRequest,
+                 current_user: dict = Depends(require_role(SALES_MANAGER))):
+    connection = get_connection()
+    try:
+        with connection.cursor() as cursor:
+            cursor.execute("SELECT price FROM products WHERE id = %s FOR UPDATE", (product_id,))
+            product = cursor.fetchone()
+            if product is None:
+                raise HTTPException(status_code=404, detail="Product not found")
+            # SHOP-227: a product added without a cost gets 50% of its first price.
+            # SHOP-256: a new price ends a running discount, the typed price is what customers pay.
+            cursor.execute(
+                "UPDATE products SET price = %s, cost = COALESCE(cost, %s), "
+                "original_price = NULL, discount_rate = 0 WHERE id = %s",
+                (data.price, half_of(data.price), product_id),
+            )
+            connection.commit()
+            return {"product_id": product_id, "old_price": product["price"], "new_price": data.price}
+    finally:
+        connection.close()
+
+
+def to_cents(amount: Decimal) -> Decimal:
+    return amount.quantize(Decimal("0.01"), rounding=ROUND_HALF_UP)
+
+
+def half_of(price: Decimal) -> Decimal:
+    return to_cents(price * Decimal("0.5"))
+
+
+# SHOP-271 (story SHOP-256): requirement 11, the sales manager gives the products and the rate,
+# the system sets the new price. price stays what customers pay, so carts, orders and
+# order_items.unit_price use the discounted price, and a refund after the campaign
+# returns what was paid (requirement 16).
+@app.post("/products/discount")
+def apply_discount(data: DiscountRequest, background_tasks: BackgroundTasks,
+                   current_user: dict = Depends(require_role(SALES_MANAGER))):
+    product_ids = sorted(set(data.product_ids))  # same order every time, so two requests cannot deadlock
+    placeholders = ", ".join(["%s"] * len(product_ids))
+    connection = get_connection()
+    try:
+        with connection.cursor() as cursor:
+            cursor.execute(
+                f"SELECT id, name, price, original_price, is_active FROM products WHERE id IN ({placeholders}) "
+                "ORDER BY id FOR UPDATE",
+                product_ids,
+            )
+            products = cursor.fetchall()
+            missing = sorted(set(product_ids) - {p["id"] for p in products})
+            if missing:
+                raise HTTPException(status_code=404, detail=f"Products not found: {missing}")
+            unpriced = [p["id"] for p in products if p["price"] is None]
+            if unpriced:
+                raise HTTPException(status_code=400, detail=f"Products without a price: {unpriced}")
+
+            results = []
+            notification_ids = []
+            for product in products:
+                # Always from the price before any discount: 20% then 10% means 10% off, not 28%
+                base = product["original_price"] if product["original_price"] is not None else product["price"]
+                if data.rate == 0:
+                    new_price, original_price = base, None  # discount ends, back to the original price
+                else:
+                    new_price, original_price = to_cents(base * (100 - data.rate) / 100), base
+                    if new_price <= 0:
+                        raise HTTPException(status_code=400,
+                                            detail=f"Product {product['id']} would cost 0 after the discount")
+                cursor.execute(
+                    "UPDATE products SET price = %s, original_price = %s, discount_rate = %s WHERE id = %s",
+                    (new_price, original_price, data.rate, product["id"]),
+                )
+                new_ids = notify_wish_lists(cursor, product, new_price, data.rate)
+                notification_ids += new_ids
+                results.append({"product_id": product["id"], "old_price": product["price"],
+                                "new_price": new_price, "original_price": original_price,
+                                "discount_rate": data.rate, "notified_users": len(new_ids)})
+            connection.commit()
+    finally:
+        connection.close()
+    # SHOP-279: after the commit and after the response, so a failed e-mail cannot undo the discount
+    if notification_ids:
+        background_tasks.add_task(email_discount_notifications, notification_ids)
+    return results
+
+
+def notify_wish_lists(cursor, product: dict, new_price: Decimal, rate: Decimal) -> list[int]:
+    """SHOP-278 (story SHOP-258): requirement 11, one notification for every user whose wish list
+    has the product. Only when the price went down ("so that I can buy it cheaper"): ending a
+    discount or making it smaller sends nothing, and neither does a deactivated product."""
+    if new_price >= product["price"] or not product["is_active"]:
+        return []
+    message = (f"{product['name']} in your wish list is now {rate.normalize():f}% off: "
+               f"{money(new_price)} (was {money(product['price'])})")
+    cursor.execute("SELECT user_id FROM wishlist_items WHERE product_id = %s ORDER BY user_id",
+                   (product["id"],))
+    ids = []
+    for row in cursor.fetchall():
+        cursor.execute(
+            "INSERT INTO notifications (user_id, product_id, message, old_price, new_price) "
+            "VALUES (%s, %s, %s, %s, %s)",
+            (row["user_id"], product["id"], message, product["price"], new_price),
+        )
+        ids.append(cursor.lastrowid)
+    return ids
+
+
+def email_discount_notifications(notification_ids: list[int]) -> None:
+    """SHOP-279: one e-mail per user for the products of one discount. Runs in the background;
+    a failure is only logged, the discount and the notifications stay."""
+    placeholders = ", ".join(["%s"] * len(notification_ids))
+    try:
+        connection = get_connection()
+        try:
+            with connection.cursor() as cursor:
+                cursor.execute(
+                    "SELECT notifications.id, notifications.user_id, notifications.old_price, "
+                    "notifications.new_price, products.name, users.name AS customer_name, users.email "
+                    "FROM notifications JOIN products ON notifications.product_id = products.id "
+                    "JOIN users ON notifications.user_id = users.id "
+                    f"WHERE notifications.id IN ({placeholders}) ORDER BY notifications.user_id, notifications.id",
+                    notification_ids,
+                )
+                by_user = {}
+                for row in cursor.fetchall():
+                    by_user.setdefault(row["user_id"], []).append(row)
+                for user_id, rows in by_user.items():
+                    try:
+                        send_discount_email({"name": rows[0]["customer_name"], "email": rows[0]["email"]}, rows)
+                    except Exception:
+                        logger.exception("Discount e-mail to user %s failed; the notification is kept", user_id)
+                        continue
+                    sent = [row["id"] for row in rows]
+                    cursor.execute(
+                        f"UPDATE notifications SET email_sent = TRUE WHERE id IN ({', '.join(['%s'] * len(sent))})",
+                        sent,
+                    )
+                    connection.commit()
+        finally:
+            connection.close()
+    except Exception:
+        logger.exception("Discount e-mails could not be sent")
+
+
+# SHOP-278: the logged-in user's own notifications, newest first (header list, SHOP-277)
+@app.get("/notifications")
+def list_notifications(current_user: dict = Depends(get_current_user)):
+    connection = get_connection()
+    try:
+        with connection.cursor() as cursor:
+            cursor.execute(
+                "SELECT id, product_id, message, old_price, new_price, is_read, created_at "
+                "FROM notifications WHERE user_id = %s ORDER BY id DESC",
+                (current_user["id"],),
+            )
+            return cursor.fetchall()
+    finally:
+        connection.close()
+
+
+# SHOP-278: number on the header badge
+@app.get("/notifications/unread/count")
+def count_unread_notifications(current_user: dict = Depends(get_current_user)):
+    connection = get_connection()
+    try:
+        with connection.cursor() as cursor:
+            cursor.execute("SELECT COUNT(*) AS unread FROM notifications WHERE user_id = %s AND is_read = FALSE",
+                           (current_user["id"],))
+            return cursor.fetchone()
+    finally:
+        connection.close()
+
+
+# SHOP-278: mark one notification as read. Someone else's notification answers 404, as if it did not exist.
+@app.patch("/notifications/{notification_id:int}/read")
+def mark_notification_read(notification_id: int, current_user: dict = Depends(get_current_user)):
+    connection = get_connection()
+    try:
+        with connection.cursor() as cursor:
+            cursor.execute("SELECT id FROM notifications WHERE id = %s AND user_id = %s",
+                           (notification_id, current_user["id"]))
+            if cursor.fetchone() is None:
+                raise HTTPException(status_code=404, detail="Notification not found")
+            cursor.execute("UPDATE notifications SET is_read = TRUE WHERE id = %s", (notification_id,))
+            connection.commit()
+    finally:
+        connection.close()
+    return {"id": notification_id, "is_read": True}
+
+
+def product_cost(data: ProductRequest, price: Decimal | None) -> Decimal | None:
+    """SHOP-227: the cost the product manager typed, or 50% of the price when left empty.
+    SHOP-255: a product with no price yet keeps NULL, the first price fills it in."""
     if data.cost is not None:
         return data.cost
-    return (data.price * Decimal("0.5")).quantize(Decimal("0.01"), rounding=ROUND_HALF_UP)
+    return half_of(price) if price is not None else None
 
 
 def check_product_fields(cursor, data: ProductRequest, product_id: int = 0):
@@ -1024,12 +1378,13 @@ def check_product_fields(cursor, data: ProductRequest, product_id: int = 0):
         raise HTTPException(status_code=409, detail="Another product already uses this serial number")
 
 
-def product_values(data: ProductRequest) -> tuple:
+def product_values(data: ProductRequest, price: Decimal | None) -> tuple:
     return (data.name, data.model, data.serial_number, data.description, data.quantity_in_stock,
-            data.price, data.warranty_status, data.distributor, data.category_id, product_cost(data))
+            data.warranty_status, data.distributor, data.category_id, product_cost(data, price))
 
 
 # SHOP-229 (story SHOP-160): product manager adds a product.
+# SHOP-255: it is saved without a price and stays hidden from customers until the sales manager prices it.
 @app.post("/products", status_code=201)
 def create_product(data: ProductRequest, current_user: dict = Depends(require_role(PRODUCT_MANAGER))):
     connection = get_connection()
@@ -1038,9 +1393,9 @@ def create_product(data: ProductRequest, current_user: dict = Depends(require_ro
             check_product_fields(cursor, data)
             cursor.execute(
                 "INSERT INTO products (name, model, serial_number, description, quantity_in_stock, "
-                "price, warranty_status, distributor, category_id, cost) "
-                "VALUES (%s, %s, %s, %s, %s, %s, %s, %s, %s, %s)",
-                product_values(data),
+                "warranty_status, distributor, category_id, cost) "
+                "VALUES (%s, %s, %s, %s, %s, %s, %s, %s, %s)",
+                product_values(data, None),
             )
             product_id = cursor.lastrowid
             connection.commit()
@@ -1051,21 +1406,23 @@ def create_product(data: ProductRequest, current_user: dict = Depends(require_ro
 
 
 # SHOP-229 (story SHOP-160): product manager edits a product. Same body as create.
+# SHOP-255: the price is left as it is, only the sales manager changes it.
 @app.put("/products/{product_id:int}")
 def update_product(product_id: int, data: ProductRequest,
                    current_user: dict = Depends(require_role(PRODUCT_MANAGER))):
     connection = get_connection()
     try:
         with connection.cursor() as cursor:
-            cursor.execute("SELECT id FROM products WHERE id = %s FOR UPDATE", (product_id,))
-            if cursor.fetchone() is None:
+            cursor.execute("SELECT id, price FROM products WHERE id = %s FOR UPDATE", (product_id,))
+            product = cursor.fetchone()
+            if product is None:
                 raise HTTPException(status_code=404, detail="Product not found")
             check_product_fields(cursor, data, product_id)
             cursor.execute(
                 "UPDATE products SET name = %s, model = %s, serial_number = %s, description = %s, "
-                "quantity_in_stock = %s, price = %s, warranty_status = %s, distributor = %s, "
+                "quantity_in_stock = %s, warranty_status = %s, distributor = %s, "
                 "category_id = %s, cost = %s WHERE id = %s",
-                product_values(data) + (product_id,),
+                product_values(data, product["price"]) + (product_id,),
             )
             connection.commit()
             cursor.execute("SELECT * FROM products WHERE id = %s", (product_id,))
@@ -1160,7 +1517,62 @@ def delete_category(category_id: int, current_user: dict = Depends(require_role(
         connection.close()
     return Response(status_code=204)
 
+@app.post("/orders/{order_id}/refunds", status_code= 201)
+def refund_orders( order_id: int, body: RefundRequestCreate, current_user=Depends(get_current_user)):
+        connection = get_connection()
+        try:
+            with connection.cursor() as cursor:
+                cursor.execute(
+                    "SELECT order_items.id, order_items.quantity, order_items.unit_price, " \
+                    "orders.status, orders.created_at " \
+                    "FROM order_items " \
+                    "JOIN orders ON orders.id = order_items.order_id " \
+                    "WHERE order_items.id = %s AND orders.id = %s AND orders.user_id = %s ",
+                    (body.order_item_id, order_id, current_user["id"])
+                )
+                item = cursor.fetchone()
 
+                if item is None:
+                    raise HTTPException(status_code=404, detail="Order item not found")
+                
+                if item["status"] != ORDER_DELIVERED:
+                    raise HTTPException(status_code=400, detail="Only delivered products can be refunded")
+
+                if datetime.now() - item["created_at"] > timedelta(days=30):
+                    raise HTTPException(status_code=400, detail="Refund window of 30 days has passed")
+
+                cursor.execute(
+                    "SELECT COALESCE(SUM(quantity), 0) AS already_requested "
+                    "FROM refund_requests "
+                    "WHERE order_item_id = %s AND status <> 'rejected'",
+                    (body.order_item_id,),
+                )
+                already_requested = cursor.fetchone()["already_requested"]
+
+                if body.quantity > item["quantity"] - already_requested:
+                    raise HTTPException(status_code=400, detail="Refund quantity exceeds what can still be returned")
+
+                refund_amount = item["unit_price"] * body.quantity
+                cursor.execute(
+                    "INSERT INTO refund_requests (order_item_id, user_id, quantity, refund_amount) "
+                    "VALUES (%s, %s, %s, %s)",
+                    (body.order_item_id, current_user["id"], body.quantity, refund_amount),
+                )
+                refund_id = cursor.lastrowid
+
+            connection.commit()
+            return {
+                "refund_id": refund_id,
+                "order_item_id": body.order_item_id,
+                "quantity": body.quantity,
+                "refund_amount": str(refund_amount),
+                "status": "requested",
+            }
+
+        finally:
+            connection.close()
+           
+       
 @app.get("/deliveries/orders")
 def list_delivery_orders(status: str | None = None,
                          current_user: dict = Depends(require_role(PRODUCT_MANAGER))):
@@ -1208,3 +1620,113 @@ def list_delivery_orders(status: str | None = None,
             "total_price": row["line_total"],
         })
     return list(orders.values())
+
+@app.get("/refunds")
+def list_refunds(
+    status: Literal["requested", "approved", "rejected"] = "requested" ,
+    current_user: dict = Depends(require_role(SALES_MANAGER))):
+    connection = get_connection()
+    try:
+        with connection.cursor() as cursor:
+            cursor.execute(
+                "SELECT refund_requests.id, orders.id AS order_id, "
+                "users.name AS customer_name, products.name AS product_name, "
+                "refund_requests.quantity, refund_requests.refund_amount, "
+                "refund_requests.status, refund_requests.created_at "
+                "FROM refund_requests "
+                "JOIN order_items ON order_items.id = refund_requests.order_item_id "
+                "JOIN orders ON orders.id = order_items.order_id "
+                "JOIN products ON products.id = order_items.product_id "
+                "JOIN users ON users.id = refund_requests.user_id "
+                "WHERE refund_requests.status = %s "
+                "ORDER BY refund_requests.created_at",
+                (status,),
+            )
+            rows = cursor.fetchall()
+
+            return [
+            {
+                "id": row["id"],
+                "order_id": row["order_id"],
+                "customer_name": row["customer_name"],
+                "product_name": row["product_name"],
+                "quantity": row["quantity"],
+                "refund_amount": str(row["refund_amount"]),
+                "status": row["status"],
+                "created_at": row["created_at"],
+            }
+            for row in rows
+        ]
+    finally:
+        connection.close()
+
+@app.patch("/refunds/{refund_id:int}/approve")
+def approve_refund(refund_id: int, current_user: dict = Depends(require_role(SALES_MANAGER))):
+    connection = get_connection()
+    try:
+        connection.begin()
+        with connection.cursor() as cursor:
+            cursor.execute(
+                "SELECT refund_requests.status, refund_requests.quantity, order_items.product_id "
+                "FROM refund_requests "
+                "JOIN order_items ON order_items.id = refund_requests.order_item_id "
+                "WHERE refund_requests.id = %s FOR UPDATE",
+                (refund_id,),
+            )
+            refund = cursor.fetchone()
+
+            if refund is None:
+                raise HTTPException(status_code=404, detail="Refund request not found")
+
+            if refund["status"] != "requested":
+                raise HTTPException(status_code=400, detail="Only requested refunds can be approved")
+
+            cursor.execute(
+                "UPDATE products SET quantity_in_stock = quantity_in_stock + %s WHERE id = %s",
+                (refund["quantity"], refund["product_id"]),
+            )
+            cursor.execute(
+                "UPDATE refund_requests SET status = 'approved', decided_at = NOW() WHERE id = %s",
+                (refund_id,),
+            )
+
+        connection.commit()
+        return {"refund_id": refund_id, "status": "approved"}
+    except Exception:
+        connection.rollback()
+        raise
+    finally:
+        connection.close()
+
+
+@app.patch("/refunds/{refund_id:int}/reject")
+def reject_refund(refund_id: int, current_user: dict = Depends(require_role(SALES_MANAGER))):
+    connection = get_connection()
+    try:
+        connection.begin()
+        with connection.cursor() as cursor:
+            cursor.execute(
+                "SELECT status FROM refund_requests WHERE id = %s FOR UPDATE",
+                (refund_id,),
+            )
+            refund = cursor.fetchone()
+
+            if refund is None:
+                raise HTTPException(status_code=404, detail="Refund request not found")
+
+            if refund["status"] != "requested":
+                raise HTTPException(status_code=400, detail="Only requested refunds can be rejected")
+
+            cursor.execute(
+                "UPDATE refund_requests SET status = 'rejected', decided_at = NOW() WHERE id = %s",
+                (refund_id,),
+            )
+
+        connection.commit()
+        return {"refund_id": refund_id, "status": "rejected"}
+    except Exception:
+        connection.rollback()
+        raise
+    finally:
+        connection.close()
+
