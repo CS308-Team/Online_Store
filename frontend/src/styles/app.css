@@ -384,6 +384,12 @@ a.cart-line-name:hover { text-decoration: underline; text-underline-offset: 4px;
 .price-input { width: 120px; padding: 8px 10px; }
 .price-row-unpriced td { background: var(--tint-lime); }
 
+/* SHOP-269: discount form */
+.discount-bar { display: flex; flex-wrap: wrap; align-items: flex-end; gap: var(--space-5); padding: var(--space-5); margin-bottom: var(--space-5); }
+.discount-rate { margin: 0; max-width: 200px; }
+.discount-summary { display: flex; flex-direction: column; gap: var(--space-1); flex: 1; min-width: 160px; padding-bottom: 10px; }
+.discount-row-selected td { background: var(--paper-2); }
+
 /* SHOP-179: category management */
 .category-add { display: flex; align-items: flex-start; gap: var(--space-3); margin-bottom: var(--space-5); max-width: 520px; }
 .category-add .field { flex: 1; margin-bottom: 0; }

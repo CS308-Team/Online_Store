@@ -7,6 +7,7 @@ import CategoryManagerPage from "./pages/CategoryManagerPage";
 import CategoryPage from "./pages/CategoryPage";
 import CheckoutPage from "./pages/CheckoutPage";
 import DeliveryListPage from "./pages/DeliveryListPage";
+import DiscountPage from "./pages/DiscountPage";
 import ForbiddenPage from "./pages/ForbiddenPage";
 import HomePage from "./pages/HomePage";
 import InvoiceListPage from "./pages/InvoiceListPage";
@@ -27,6 +28,7 @@ import SearchPage from "./pages/SearchPage";
 // Sales manager pages that exist so far, linked from the sales dashboard
 const SALES_LINKS = [
   { to: "/sales/prices", label: "Prices", text: "Set the price of new products and change existing prices." },
+  { to: "/sales/discounts", label: "Discounts", text: "Give a discount on selected products or end one." },
 ];
 
 export default function App() {
@@ -53,6 +55,7 @@ export default function App() {
             <Route path="/sales" element={<RoleHomePage title="Sales dashboard"
               description="Prices, discounts and invoices will appear here." links={SALES_LINKS} />} />
             <Route path="/sales/prices" element={<PriceListPage />} />
+            <Route path="/sales/discounts" element={<DiscountPage />} />
           </Route>
           <Route element={<RoleRoute allowed={["Product Manager"]} />}>
             <Route element={<ManagerLayout />}>
