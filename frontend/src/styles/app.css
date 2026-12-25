@@ -239,6 +239,7 @@ a.cart-line-name:hover { text-decoration: underline; text-underline-offset: 4px;
 .order-status-transit { background: var(--petrol); color: var(--paper); }
 .order-status-delivered { background: var(--lime); color: var(--ink); }
 .order-status-unknown { background: var(--card); color: var(--ink-soft); border: 1px solid var(--line); }
+.order-status-cancelled { background: var(--card); color: var(--danger); border: 1px solid var(--danger); }
 .order-steps { list-style: none; margin: 0; padding: 0; display: grid; grid-template-columns: repeat(3, 1fr); gap: var(--space-2); }
 .order-steps li { border-top: 3px solid var(--line); padding-top: var(--space-2); color: var(--ink-soft); }
 .order-steps li.is-done { border-top-color: var(--ink); color: var(--ink); }
@@ -248,6 +249,8 @@ a.cart-line-name:hover { text-decoration: underline; text-underline-offset: 4px;
 .order-item-name:hover { text-decoration: underline; text-underline-offset: 3px; }
 .order-item-price { margin-left: auto; font-variant-numeric: tabular-nums; }
 .order-card-foot { display: flex; justify-content: space-between; align-items: center; gap: var(--space-4); }
+.order-card-actions { display: flex; align-items: center; gap: var(--space-4); }
+.order-cancel-error { margin: var(--space-2) 0 0; text-align: right; }
 .order-total { font-weight: 500; font-variant-numeric: tabular-nums; }
 .order-total .mono-xs { margin-right: var(--space-2); }
 @media (max-width: 560px) {
