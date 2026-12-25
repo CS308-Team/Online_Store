@@ -81,4 +81,13 @@ describe("SalesInvoicesPage (SHOP-280)", () => {
     renderPage();
     expect(await screen.findByText("No orders in this date range.")).toBeTruthy();
   });
+
+  it("offers Open and Download PDF buttons for each invoice (SHOP-281)", async () => {
+    mock();
+    renderPage();
+    await screen.findByText("#12");
+    const row = screen.getByText("#12").closest("tr");
+    expect(within(row).getByRole("button", { name: "Open invoice #12 as PDF" })).toBeTruthy();
+    expect(within(row).getByRole("button", { name: "Download invoice #12 as PDF" })).toBeTruthy();
+  });
 });
