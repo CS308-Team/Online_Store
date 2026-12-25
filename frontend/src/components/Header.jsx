@@ -1,3 +1,4 @@
+import { startTransition } from "react";
 import { Link, NavLink, useLocation, useNavigate, useSearchParams } from "react-router-dom";
 import { useAuth } from "../auth/useAuth";
 import { useCart } from "../cart/useCart";
@@ -21,9 +22,15 @@ export default function Header() {
   const [params] = useSearchParams();
   const urlQuery = location.pathname === "/search" ? params.get("q") ?? "" : "";
 
+  // SHOP-370: the router changes pages in a transition, so logging out in the same
+  // transition shows the home page and the logged-out header together. Otherwise the
+  // route guard of the page being left sends the user to the login page first, with
+  // that page saved as the return page for whoever logs in next.
   const handleLogout = () => {
-    logout();
-    navigate("/", { replace: true });
+    startTransition(() => {
+      navigate("/", { replace: true });
+      logout();
+    });
   };
 
   return (
