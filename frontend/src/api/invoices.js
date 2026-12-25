@@ -4,6 +4,12 @@ import { API_URL, ApiError, apiRequest } from "./client";
 // → [{ order_id, customer_name, created_at, total_price }]
 export const listInvoices = (token) => apiRequest("/invoices", { token });
 
+// SHOP-280: GET /sales/invoices?start_date=&end_date= (sales manager only, backend SHOP-282).
+// Both dates are included. Newest first. A start after the end answers 400.
+// → [{ order_id, customer_name, created_at, total_price, status }]
+export const listInvoicesInRange = (startDate, endDate, token) =>
+  apiRequest(`/sales/invoices?start_date=${encodeURIComponent(startDate)}&end_date=${encodeURIComponent(endDate)}`, { token });
+
 // SHOP-174: GET /orders/{id}/invoice/pdf (backend SHOP-226) needs the login token,
 // so the PDF is fetched here and handed to the browser as a Blob.
 export async function fetchInvoicePdf(orderId, token) {

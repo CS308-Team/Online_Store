@@ -3,13 +3,14 @@ import { Link, useNavigate, useParams } from "react-router-dom";
 import { getCategories } from "../api/catalog";
 import { getProduct } from "../api/products";
 import { useCart } from "../cart/useCart";
+import Price from "../components/Price";
 import ProductReviews from "../components/ProductReviews";
 import QuantityStepper from "../components/QuantityStepper";
 import RecordArt from "../components/RecordArt";
 import StarRating from "../components/StarRating";
 import VinylLoader from "../components/VinylLoader";
-import { formatPrice } from "../utils/format";
 import { stockLabel } from "../utils/stock";
+import WishlistButton from "../components/WishlistButton";
 
 // SHOP-100: Product detail page with all product properties.
 // SHOP-101: Stock count, "Out of stock" label, Add to cart disabled when stock is 0.
@@ -94,13 +95,15 @@ function ProductDetail({ product, category }) {
             </a>
           )}
 
-          <p className="product-detail-price">{formatPrice(product.price)}</p>
+          <p className="product-detail-price"><Price product={product} /></p>
 
           <p id="stock-status" className={"mono-xs product-stock " + stockText.className}>
             {stockText.text}
           </p>
 
           <AddToCart product={product} stock={stock} />
+          {/* SHOP-273: save the product to the wish list */}
+          <WishlistButton product={product} />
 
           <hr className="divider" />
 

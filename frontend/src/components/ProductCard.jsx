@@ -1,8 +1,9 @@
 import { Link } from "react-router-dom";
-import { formatPrice } from "../utils/format";
 import { stockLabel } from "../utils/stock";
+import Price from "./Price";
 import RecordArt from "./RecordArt";
 import StarRating from "./StarRating";
+import WishlistButton from "./WishlistButton";
 
 // Product card used in search results and on category pages.
 // Products that are out of stock are still listed, marked "Out of stock".
@@ -11,6 +12,7 @@ export default function ProductCard({ product }) {
   const stock = stockLabel(product.quantity_in_stock);
   const reviews = Number(product.review_count ?? 0);
   return (
+    <div className="product-card-wrap">
     <Link to={`/products/${product.id}`} className="card product-card">
       <div className="product-card-art"><RecordArt seed={product.id} /></div>
       <div className="product-card-body">
@@ -21,10 +23,13 @@ export default function ProductCard({ product }) {
           ? <StarRating value={product.average_rating} count={reviews} />
           : <span className="mono-xs product-card-norating">No ratings yet</span>}
         <div className="product-card-meta">
-          <span className="product-card-price">{formatPrice(product.price)}</span>
+          <Price product={product} className="product-card-price" />
           <span className={"mono-xs " + stock.className}>{stock.text}</span>
         </div>
       </div>
     </Link>
+    {/* SHOP-273: the heart (wish list) sits on the corner of the card, outside the product link */}
+    <WishlistButton product={product} compact />
+    </div>
   );
 }
