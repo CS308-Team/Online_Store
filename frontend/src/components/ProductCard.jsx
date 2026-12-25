@@ -8,7 +8,6 @@ import WishlistButton from "./WishlistButton";
 // Product card used in search results and on category pages.
 // Products that are out of stock are still listed, marked "Out of stock".
 // SHOP-366: the number is shown only when few are left ("Only 3 left").
-// SHOP-273: the heart (wish list) sits on the corner of the card, outside the product link.
 export default function ProductCard({ product }) {
   const stock = stockLabel(product.quantity_in_stock);
   const reviews = Number(product.review_count ?? 0);
@@ -29,6 +28,7 @@ export default function ProductCard({ product }) {
         </div>
       </div>
     </Link>
+    {/* SHOP-273: the heart (wish list) sits on the corner of the card, outside the product link */}
     <WishlistButton product={product} compact />
     </div>
   );
