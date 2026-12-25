@@ -27,6 +27,10 @@ export default function PriceListPage() {
   const [reload, setReload] = useState(0);
   const [query, setQuery] = useState("");
   const [filter, setFilter] = useState("all");
+  // Products priced since the filter last changed stay in view, so a product does not
+  // vanish from "No price yet" the moment it gets its price
+  const [justSaved, setJustSaved] = useState(() => new Set());
+  const [notice, setNotice] = useState("");
 
   useEffect(() => {
     let active = true;
@@ -45,7 +49,13 @@ export default function PriceListPage() {
       products: st.products.map((p) => (p.id === productId
         ? { ...p, price: saved, original_price: null, discount_rate: 0 } : p)),
     }));
+    setJustSaved((prev) => new Set(prev).add(productId));
+    const name = state.products.find((p) => p.id === productId)?.name ?? "The product";
+    setNotice(`“${name}” now costs ${formatPrice(saved)}.`);
   };
+
+  const changeFilter = (next) => { setFilter(next); setJustSaved(new Set()); setNotice(""); };
+  const changeQuery = (next) => { setQuery(next); setJustSaved(new Set()); };
 
   const counts = useMemo(() => ({
     all: state.products.length,
@@ -55,9 +65,9 @@ export default function PriceListPage() {
 
   const needle = query.trim().toLowerCase();
   const shown = useMemo(() => state.products
-    .filter((p) => filter === "all" || (filter === "unpriced" ? p.price == null : isDiscounted(p)))
+    .filter((p) => justSaved.has(p.id) || filter === "all" || (filter === "unpriced" ? p.price == null : isDiscounted(p)))
     .filter((p) => !needle || String(p.name ?? "").toLowerCase().includes(needle))
-    .sort(byPriceThenName), [state.products, filter, needle]);
+    .sort(byPriceThenName), [state.products, filter, needle, justSaved]);
 
   if (state.loading) return <VinylLoader label="Loading prices…" />;
 
@@ -83,6 +93,8 @@ export default function PriceListPage() {
         A product is not on sale until it has a price. Type a new price and press Save or Enter.
       </p>
 
+      {notice && <p className="form-notice" role="status">{notice}</p>}
+
       {products.length === 0 ? (
         <div className="card empty-state">
           <span className="mono-xs">No products</span>
@@ -94,7 +106,7 @@ export default function PriceListPage() {
             {FILTERS.map((f) => (
               <button key={f.id} type="button" aria-pressed={filter === f.id}
                       className={"filter-chip mono-xs" + (filter === f.id ? " active" : "")}
-                      onClick={() => setFilter(f.id)}>
+                      onClick={() => changeFilter(f.id)}>
                 {f.label}<span className="filter-count">{counts[f.id]}</span>
               </button>
             ))}
@@ -103,7 +115,7 @@ export default function PriceListPage() {
           <div className="product-search">
             <label htmlFor="price-search" className="visually-hidden">Search products by name</label>
             <input id="price-search" type="search" className="input" placeholder="Search by name"
-                   value={query} onChange={(e) => setQuery(e.target.value)} autoComplete="off" />
+                   value={query} onChange={(e) => changeQuery(e.target.value)} autoComplete="off" />
             {(needle || filter !== "all") && <span className="mono-xs">Showing {shown.length} of {products.length}</span>}
           </div>
 
@@ -111,7 +123,7 @@ export default function PriceListPage() {
             <div className="card empty-state">
               <span className="mono-xs">No match</span>
               <h3>No product fits this filter.</h3>
-              <button type="button" className="btn btn-sm btn-ghost" onClick={() => { setQuery(""); setFilter("all"); }}>
+              <button type="button" className="btn btn-sm btn-ghost" onClick={() => { changeQuery(""); changeFilter("all"); }}>
                 Show all products
               </button>
             </div>

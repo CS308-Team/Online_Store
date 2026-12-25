@@ -135,6 +135,22 @@ describe("Editing a price in place (SHOP-267)", () => {
     expect(rowOf("Kind of Blue LP").textContent).not.toContain("No price yet");
   });
 
+  it("keeps a product in view after it gets its price under the No price yet filter", async () => {
+    mockApi({ "PATCH /products/3/price": json(200, { product_id: 3, old_price: null, new_price: "650.00" }) });
+    renderPage();
+    await screen.findByText("Kind of Blue LP");
+    fireEvent.click(screen.getByRole("button", { name: /No price yet/ }));
+    typePrice("Kind of Blue LP", "650");
+    fireEvent.click(screen.getByRole("button", { name: "Save" }));
+
+    expect(await screen.findByText("Saved")).toBeTruthy();
+    expect(screen.getByText("“Kind of Blue LP” now costs ₺650.")).toBeTruthy();
+    expect(rowOf("Kind of Blue LP").textContent).toContain("On sale");
+    fireEvent.click(screen.getByRole("button", { name: /No price yet/ }));
+    expect(screen.queryByText("Kind of Blue LP")).toBeNull();
+    expect(screen.queryByText(/now costs/)).toBeNull();
+  });
+
   it("checks the price before sending it", async () => {
     const fetchMock = mockApi();
     renderPage();
