@@ -1,10 +1,11 @@
 import { describe, it, expect, vi, afterEach } from "vitest";
-import { render, screen, cleanup, fireEvent } from "@testing-library/react";
+import { render, screen, cleanup, fireEvent, waitFor } from "@testing-library/react";
 import { MemoryRouter, Routes, Route } from "react-router-dom";
+import { ApiError } from "../api/client";
 import { AuthContext } from "../auth/context";
 import PriceListPage from "../pages/PriceListPage";
 import RoleHomePage from "../pages/RoleHomePage";
-import { isDiscounted } from "../utils/price";
+import { isDiscounted, priceErrorMessage, validatePrice } from "../utils/price";
 
 afterEach(() => { cleanup(); vi.restoreAllMocks(); });
 
@@ -15,7 +16,7 @@ const products = [
   { id: 3, name: "Kind of Blue LP", model: "CL-1355", category: "Vinyl", price: null, original_price: null, discount_rate: "0.00" },
 ];
 
-// replies: { "GET /products": response }
+// replies: { "PATCH /products/3/price": response }
 function mockApi(replies = {}) {
   return vi.spyOn(globalThis, "fetch").mockImplementation(async (url, options = {}) => {
     const key = `${options.method ?? "GET"} ${String(url).replace("/api", "").split("?")[0]}`;
@@ -24,6 +25,7 @@ function mockApi(replies = {}) {
     return json(404, { detail: "Not Found" });
   });
 }
+const patchCalls = (fetchMock) => fetchMock.mock.calls.filter(([, o]) => o?.method === "PATCH");
 
 const renderPage = () => render(
   <AuthContext.Provider value={{ auth: { token: "s4les", role: "Sales Manager" }, isLoggedIn: true }}>
@@ -33,6 +35,31 @@ const renderPage = () => render(
   </AuthContext.Provider>
 );
 const rowOf = (name) => screen.getByText(name).closest("tr");
+const priceInput = (name) => screen.getByLabelText(`Price for ${name}`);
+const typePrice = (name, value) => fireEvent.change(priceInput(name), { target: { value } });
+
+describe("validatePrice", () => {
+  it("needs a price above 0 with at most two decimals", () => {
+    expect(validatePrice("")).toBe("Enter a price.");
+    expect(validatePrice("abc")).toBe("Enter a price like 249.99.");
+    expect(validatePrice("-5")).toBe("Enter a price like 249.99.");
+    expect(validatePrice("9.999")).toBe("Enter a price like 249.99.");
+    expect(validatePrice("0")).toBe("Price must be more than 0.");
+    expect(validatePrice("100000000")).toBe("Price is too high.");
+    expect(validatePrice("0.50")).toBe("");
+    expect(validatePrice(" 1250 ")).toBe("");
+  });
+});
+
+describe("priceErrorMessage", () => {
+  it("explains what went wrong", () => {
+    expect(priceErrorMessage(new ApiError(404, "Product not found"))).toBe("This product no longer exists.");
+    expect(priceErrorMessage(new ApiError(405, "Method Not Allowed"))).toContain("not available yet");
+    expect(priceErrorMessage(new ApiError(403, "Forbidden"))).toContain("not allowed");
+    expect(priceErrorMessage(new ApiError(422, [{ loc: ["body", "price"], msg: "Input should be greater than 0" }])))
+      .toBe("Input should be greater than 0");
+  });
+});
 
 describe("isDiscounted", () => {
   it("is true only while the price is below the price from before the discount", () => {
@@ -57,7 +84,8 @@ describe("Price list for the sales manager (SHOP-266)", () => {
     const names = [...document.querySelectorAll("tbody tr td:nth-child(2)")].map((td) => td.firstChild.textContent);
     expect(names).toEqual(["Kind of Blue LP", "Blue Train LP", "Rega Planar 1"]);
     expect(rowOf("Kind of Blue LP").textContent).toContain("No price yet");
-    expect(rowOf("Rega Planar 1").textContent).toContain("₺12,500");
+    expect(priceInput("Kind of Blue LP").value).toBe("");
+    expect(priceInput("Rega Planar 1").value).toBe("12500");
   });
 
   it("shows a running discount with the price from before it", async () => {
@@ -88,6 +116,72 @@ describe("Price list for the sales manager (SHOP-266)", () => {
     renderPage();
     expect(await screen.findByText("Couldn't load the products. Please try again.")).toBeTruthy();
     expect(screen.getByRole("button", { name: /try again/i })).toBeTruthy();
+  });
+});
+
+describe("Editing a price in place (SHOP-267)", () => {
+  it("sets the first price of a new product with PATCH and the token", async () => {
+    const fetchMock = mockApi({ "PATCH /products/3/price": json(200, { product_id: 3, old_price: null, new_price: "650.00" }) });
+    renderPage();
+    await screen.findByText("Kind of Blue LP");
+    typePrice("Kind of Blue LP", "650");
+    fireEvent.click(screen.getByRole("button", { name: "Save" }));
+
+    expect(await screen.findByText("Saved")).toBeTruthy();
+    const [url, options] = patchCalls(fetchMock)[0];
+    expect(String(url)).toBe("/api/products/3/price");
+    expect(JSON.parse(options.body)).toEqual({ price: 650 });
+    expect(options.headers.Authorization).toBe("Bearer s4les");
+    expect(rowOf("Kind of Blue LP").textContent).not.toContain("No price yet");
+  });
+
+  it("checks the price before sending it", async () => {
+    const fetchMock = mockApi();
+    renderPage();
+    await screen.findByText("Rega Planar 1");
+    typePrice("Rega Planar 1", "0");
+    fireEvent.click(screen.getByRole("button", { name: "Save" }));
+    expect(screen.getByRole("alert").textContent).toBe("Price must be more than 0.");
+    expect(priceInput("Rega Planar 1").getAttribute("aria-invalid")).toBe("true");
+    typePrice("Rega Planar 1", "12.345");
+    fireEvent.keyDown(priceInput("Rega Planar 1"), { key: "Enter" });
+    expect(screen.getByRole("alert").textContent).toBe("Enter a price like 249.99.");
+    expect(patchCalls(fetchMock)).toHaveLength(0);
+  });
+
+  it("saves with Enter and puts the old price back with Escape", async () => {
+    const fetchMock = mockApi({ "PATCH /products/1/price": json(200, { product_id: 1, new_price: "11900.00" }) });
+    renderPage();
+    await screen.findByText("Rega Planar 1");
+    typePrice("Rega Planar 1", "999");
+    fireEvent.keyDown(priceInput("Rega Planar 1"), { key: "Escape" });
+    expect(priceInput("Rega Planar 1").value).toBe("12500");
+    typePrice("Rega Planar 1", "11900");
+    fireEvent.keyDown(priceInput("Rega Planar 1"), { key: "Enter" });
+    await screen.findByText("Saved");
+    expect(patchCalls(fetchMock)).toHaveLength(1);
+  });
+
+  it("warns that a new price ends the discount, then shows the product without it", async () => {
+    mockApi({ "PATCH /products/2/price": json(200, { product_id: 2, new_price: "850.00" }) });
+    renderPage();
+    await screen.findByText("Blue Train LP");
+    typePrice("Blue Train LP", "850");
+    expect(rowOf("Blue Train LP").textContent).toContain("Saving a new price ends the discount.");
+    fireEvent.click(screen.getByRole("button", { name: "Save" }));
+    await screen.findByText("Saved");
+    expect(rowOf("Blue Train LP").textContent).not.toContain("% off");
+    expect(rowOf("Blue Train LP").textContent).toContain("On sale");
+  });
+
+  it("shows the backend's error next to the price", async () => {
+    mockApi({ "PATCH /products/1/price": json(404, { detail: "Product not found" }) });
+    renderPage();
+    await screen.findByText("Rega Planar 1");
+    typePrice("Rega Planar 1", "100");
+    fireEvent.click(screen.getByRole("button", { name: "Save" }));
+    await waitFor(() => expect(screen.getByRole("alert").textContent).toBe("This product no longer exists."));
+    expect(priceInput("Rega Planar 1").value).toBe("100");
   });
 });
 

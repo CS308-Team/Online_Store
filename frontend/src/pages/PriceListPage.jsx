@@ -1,8 +1,10 @@
 import { useEffect, useMemo, useState } from "react";
 import { Link } from "react-router-dom";
 import { listProducts } from "../api/products";
+import { setProductPrice } from "../api/sales";
 import { useAuth } from "../auth/useAuth";
 import ErrorState from "../components/ErrorState";
+import PriceCell from "../components/PriceCell";
 import VinylLoader from "../components/VinylLoader";
 import { formatPrice } from "../utils/format";
 import { formatRate, isDiscounted } from "../utils/price";
@@ -17,7 +19,7 @@ const FILTERS = [
 const byPriceThenName = (a, b) =>
   (a.price == null ? 0 : 1) - (b.price == null ? 0 : 1) || String(a.name).localeCompare(String(b.name));
 
-// SHOP-266: the sales manager's price list.
+// SHOP-266: the sales manager's price list. SHOP-267: each price is edited in place.
 // The token is sent so the backend also lists new products that have no price yet.
 export default function PriceListPage() {
   const { auth } = useAuth();
@@ -34,6 +36,16 @@ export default function PriceListPage() {
     return () => { active = false; };
   }, [reload, auth.token]);
 
+  // A new price is what customers pay from now on and ends a running discount
+  const savePrice = async (productId, price) => {
+    const result = await setProductPrice(productId, price, auth.token);
+    const saved = result?.new_price ?? price;
+    setState((st) => ({
+      ...st,
+      products: st.products.map((p) => (p.id === productId
+        ? { ...p, price: saved, original_price: null, discount_rate: 0 } : p)),
+    }));
+  };
 
   const counts = useMemo(() => ({
     all: state.products.length,
@@ -68,7 +80,7 @@ export default function PriceListPage() {
       </div>
 
       <p className="muted stock-legend">
-        A product is not on sale until it has a price.
+        A product is not on sale until it has a price. Type a new price and press Save or Enter.
       </p>
 
       {products.length === 0 ? (
@@ -123,7 +135,7 @@ export default function PriceListPage() {
                             </span>
                           ) : <span className="mono-xs">On sale</span>}
                       </td>
-                      <td>{p.price == null ? <span className="muted">—</span> : formatPrice(p.price)}</td>
+                      <td><PriceCell product={p} onSave={savePrice} /></td>
                     </tr>
                   ))}
                 </tbody>
