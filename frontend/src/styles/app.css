@@ -396,8 +396,8 @@ a.cart-line-name:hover { text-decoration: underline; text-underline-offset: 4px;
 .discount-row-selected td { background: var(--paper-2); }
 
 /* SHOP-277: notifications in the header */
-.notify { position: relative; }
-.notify-button { background: none; border: 0; padding: 0; cursor: pointer; font: inherit; }
+.notify { position: relative; display: inline-flex; align-items: center; }
+.notify-button { background: none; border: 0; padding: 0; margin: 0; cursor: pointer; line-height: 1.5; }
 .notify-panel { position: absolute; right: 0; top: calc(100% + var(--space-3)); width: min(360px, 90vw); z-index: 20;
   padding: 0; background: var(--paper); border: 1px solid var(--line); }
 .notify-head { display: flex; justify-content: space-between; align-items: center; padding: var(--space-3) var(--space-4); border-bottom: 1px solid var(--line); }
