@@ -44,6 +44,10 @@ html { scroll-padding-top: 96px; }
 .hero-title { max-width: 14ch; margin: var(--space-3) 0 var(--space-5); }
 .hero-text { max-width: 48ch; }
 .placeholder-card { padding: var(--space-6); }
+.role-home-links { list-style: none; margin: var(--space-5) 0 0; padding: 0; display: grid; gap: var(--space-4);
+  grid-template-columns: repeat(auto-fill, minmax(240px, 1fr)); }
+.role-home-link { padding: var(--space-5); }
+.role-home-link p { margin: var(--space-2) 0 0; font-size: var(--text-sm); }
 
 /* ---- Search results ---- */
 .section-head .mono-xs { white-space: nowrap; }
@@ -375,6 +379,10 @@ a.cart-line-name:hover { text-decoration: underline; text-underline-offset: 4px;
 .product-search { display: flex; align-items: center; gap: var(--space-4); margin-bottom: var(--space-4); }
 .product-search .input { max-width: 320px; }
 .product-row-inactive td { color: var(--ink-soft); }
+
+/* SHOP-266/267: sales manager's price list */
+.price-input { width: 120px; padding: 8px 10px; }
+.price-row-unpriced td { background: var(--tint-lime); }
 
 /* SHOP-179: category management */
 .category-add { display: flex; align-items: flex-start; gap: var(--space-3); margin-bottom: var(--space-5); max-width: 520px; }
