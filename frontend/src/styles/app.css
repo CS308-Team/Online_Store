@@ -484,3 +484,6 @@ a.cart-line-name:hover { text-decoration: underline; text-underline-offset: 4px;
 @media (max-width: 640px) {
   .stat-row { grid-template-columns: 1fr; }
 }
+
+/* SHOP-323: refund requests review */
+.refund-decision { display: flex; align-items: center; gap: var(--space-2); flex-wrap: wrap; }

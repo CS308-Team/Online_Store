@@ -21,6 +21,7 @@ import ProfilePage from "./pages/ProfilePage";
 import ProductDetailPage from "./pages/ProductDetailPage";
 import ProductFormPage from "./pages/ProductFormPage";
 import ProductStockPage from "./pages/ProductStockPage";
+import RefundRequestsPage from "./pages/RefundRequestsPage";
 import RegisterPage from "./pages/RegisterPage";
 import RoleHomePage from "./pages/RoleHomePage";
 import SalesInvoicesPage from "./pages/SalesInvoicesPage";
@@ -33,6 +34,7 @@ const SALES_LINKS = [
   { to: "/sales/discounts", label: "Discounts", text: "Give a discount on selected products or end one." },
   { to: "/sales/invoices", label: "Invoices", text: "List invoices in a date range." }, // SHOP-280
   { to: "/sales/revenue", label: "Revenue", text: "Revenue, cost and profit between two dates." }, // SHOP-284
+  { to: "/sales/refunds", label: "Refunds", text: "Approve or reject customer refund requests." }, // SHOP-323
 ];
 
 export default function App() {
@@ -62,6 +64,7 @@ export default function App() {
             <Route path="/sales/discounts" element={<DiscountPage />} />
             <Route path="/sales/invoices" element={<SalesInvoicesPage />} />
             <Route path="/sales/revenue" element={<SalesRevenuePage />} />
+            <Route path="/sales/refunds" element={<RefundRequestsPage />} />
           </Route>
           <Route element={<RoleRoute allowed={["Product Manager"]} />}>
             <Route element={<ManagerLayout />}>
