@@ -59,6 +59,11 @@ html { scroll-padding-top: 96px; }
 .product-card-title { flex: 1; }
 .product-card-meta { display: flex; justify-content: space-between; align-items: baseline; gap: var(--space-2); }
 .product-card-price { font-weight: 500; }
+/* SHOP-270: discounted price */
+.price-discounted { display: inline-flex; flex-wrap: wrap; align-items: baseline; gap: var(--space-2); }
+.price-now { color: var(--maroon); }
+.price-was { color: var(--ink-soft); font-weight: 400; font-size: .8em; }
+.price-off { background: var(--maroon); color: #fff; font-size: var(--text-xs); letter-spacing: 0; align-self: center; }
 
 .empty-state { padding: var(--space-7) var(--space-6); display: flex; flex-direction: column; align-items: flex-start; gap: var(--space-3); }
 .empty-tips { margin: 0 0 var(--space-3); padding-left: var(--space-5); }

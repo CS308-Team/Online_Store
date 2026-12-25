@@ -1,6 +1,6 @@
 import { Link } from "react-router-dom";
-import { formatPrice } from "../utils/format";
 import { stockLabel } from "../utils/stock";
+import Price from "./Price";
 import RecordArt from "./RecordArt";
 import StarRating from "./StarRating";
 
@@ -21,7 +21,7 @@ export default function ProductCard({ product }) {
           ? <StarRating value={product.average_rating} count={reviews} />
           : <span className="mono-xs product-card-norating">No ratings yet</span>}
         <div className="product-card-meta">
-          <span className="product-card-price">{formatPrice(product.price)}</span>
+          <Price product={product} className="product-card-price" />
           <span className={"mono-xs " + stock.className}>{stock.text}</span>
         </div>
       </div>
