@@ -30,3 +30,10 @@ export const getMyOrders = (token) => apiRequest("/orders", { token });
 // processing → in-transit → delivered. Anything else answers 400.
 export const updateOrderStatus = (orderId, status, token) =>
   apiRequest(`/orders/${encodeURIComponent(orderId)}/status`, { method: "PATCH", body: { status }, token });
+
+// SHOP-287: PATCH /orders/{id}/cancel (backend SHOP-288, the customer's own order).
+// Only a "processing" order can be cancelled; anything else answers 400, and an order
+// that is not the customer's answers 404. The products go back to the stock.
+// → { order_id, status: "cancelled", returned_items }
+export const cancelOrder = (orderId, token) =>
+  apiRequest(`/orders/${encodeURIComponent(orderId)}/cancel`, { method: "PATCH", token });

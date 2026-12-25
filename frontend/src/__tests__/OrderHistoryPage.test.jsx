@@ -50,8 +50,12 @@ describe("order status helpers", () => {
     expect(statusInfo("delivered")).toMatchObject({ label: "Delivered", step: 3 });
   });
 
+  it("knows the cancelled status (SHOP-287)", () => {
+    expect(statusInfo("cancelled")).toMatchObject({ label: "Cancelled", tone: "cancelled", step: 0 });
+  });
+
   it("still shows an unknown status as text", () => {
-    expect(statusInfo("cancelled")).toMatchObject({ label: "cancelled", tone: "unknown", step: 0 });
+    expect(statusInfo("returned")).toMatchObject({ label: "returned", tone: "unknown", step: 0 });
   });
 });
 
@@ -136,5 +140,65 @@ describe("OrderHistoryPage (SHOP-125)", () => {
     spy.mockImplementation(async () => ({ ok: true, status: 200, json: async () => orders }));
     fireEvent.click(screen.getByRole("button", { name: "Try again" }));
     expect(await screen.findByRole("heading", { name: "Order #8" })).toBeTruthy();
+  });
+});
+
+function mockOrdersAndCancel({ cancelStatus = 200, cancelBody } = {}) {
+  return vi.spyOn(globalThis, "fetch").mockImplementation(async (url, options = {}) => {
+    if (options?.method === "PATCH") {
+      return { ok: cancelStatus < 400, status: cancelStatus,
+        json: async () => cancelBody ?? { order_id: 8, status: "cancelled", returned_items: 3 } };
+    }
+    return { ok: true, status: 200, json: async () => orders };
+  });
+}
+
+describe("OrderHistoryPage cancel (SHOP-287)", () => {
+  it("shows a Cancel order button only for processing orders", async () => {
+    mockOrdersAndCancel();
+    renderPage();
+    await screen.findByRole("heading", { name: "Order #8" });
+    expect(within(card(8)).getByRole("button", { name: "Cancel order" })).toBeTruthy();
+    expect(within(card(5)).queryByRole("button", { name: "Cancel order" })).toBeNull();
+    expect(within(card(3)).queryByRole("button", { name: "Cancel order" })).toBeNull();
+  });
+
+  it("cancels after the dialog is confirmed and marks the order cancelled", async () => {
+    const spy = mockOrdersAndCancel();
+    renderPage();
+    await screen.findByRole("heading", { name: "Order #8" });
+    fireEvent.click(within(card(8)).getByRole("button", { name: "Cancel order" }));
+    const dialog = screen.getByRole("dialog");
+    fireEvent.click(within(dialog).getByRole("button", { name: "Cancel order" }));
+
+    await vi.waitFor(() => expect(within(card(8)).getByText("Cancelled", { selector: ".tag" })).toBeTruthy());
+    const call = spy.mock.calls.find(([, o]) => o?.method === "PATCH");
+    expect(String(call[0])).toBe("/api/orders/8/cancel");
+    expect(call[1].headers.Authorization).toBe("Bearer t0k");
+    expect(within(card(8)).queryByRole("button", { name: "Cancel order" })).toBeNull();
+  });
+
+  it("does not cancel when the dialog is dismissed", async () => {
+    const spy = mockOrdersAndCancel();
+    renderPage();
+    await screen.findByRole("heading", { name: "Order #8" });
+    fireEvent.click(within(card(8)).getByRole("button", { name: "Cancel order" }));
+    const dialog = screen.getByRole("dialog");
+    fireEvent.click(within(dialog).getByRole("button", { name: "Cancel" }));
+
+    expect(screen.queryByRole("dialog")).toBeNull();
+    expect(spy.mock.calls.some(([, o]) => o?.method === "PATCH")).toBe(false);
+    expect(within(card(8)).getByText("Processing", { selector: ".tag" })).toBeTruthy();
+  });
+
+  it("shows an error and keeps the order if the cancel fails", async () => {
+    mockOrdersAndCancel({ cancelStatus: 400, cancelBody: { detail: "Only processing orders can be cancelled" } });
+    renderPage();
+    await screen.findByRole("heading", { name: "Order #8" });
+    fireEvent.click(within(card(8)).getByRole("button", { name: "Cancel order" }));
+    fireEvent.click(within(screen.getByRole("dialog")).getByRole("button", { name: "Cancel order" }));
+
+    expect(await within(card(8)).findByText("This order can no longer be cancelled.")).toBeTruthy();
+    expect(within(card(8)).getByText("Processing", { selector: ".tag" })).toBeTruthy();
   });
 });
