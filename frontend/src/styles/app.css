@@ -239,6 +239,7 @@ a.cart-line-name:hover { text-decoration: underline; text-underline-offset: 4px;
 .order-status-transit { background: var(--petrol); color: var(--paper); }
 .order-status-delivered { background: var(--lime); color: var(--ink); }
 .order-status-unknown { background: var(--card); color: var(--ink-soft); border: 1px solid var(--line); }
+.order-status-cancelled { background: var(--card); color: var(--danger); border: 1px solid var(--danger); }
 .order-steps { list-style: none; margin: 0; padding: 0; display: grid; grid-template-columns: repeat(3, 1fr); gap: var(--space-2); }
 .order-steps li { border-top: 3px solid var(--line); padding-top: var(--space-2); color: var(--ink-soft); }
 .order-steps li.is-done { border-top-color: var(--ink); color: var(--ink); }
@@ -248,6 +249,8 @@ a.cart-line-name:hover { text-decoration: underline; text-underline-offset: 4px;
 .order-item-name:hover { text-decoration: underline; text-underline-offset: 3px; }
 .order-item-price { margin-left: auto; font-variant-numeric: tabular-nums; }
 .order-card-foot { display: flex; justify-content: space-between; align-items: center; gap: var(--space-4); }
+.order-card-actions { display: flex; align-items: center; gap: var(--space-4); }
+.order-cancel-error { margin: var(--space-2) 0 0; text-align: right; }
 .order-total { font-weight: 500; font-variant-numeric: tabular-nums; }
 .order-total .mono-xs { margin-right: var(--space-2); }
 @media (max-width: 560px) {
@@ -448,6 +451,42 @@ a.cart-line-name:hover { text-decoration: underline; text-underline-offset: 4px;
 
 /* SHOP-366: only a few left */
 .text-low { color: var(--danger); font-weight: 600; }
+
+/* SHOP-280, SHOP-284: sales manager date-range reports */
+.date-range { display: flex; flex-wrap: wrap; align-items: flex-end; gap: var(--space-3); margin-bottom: var(--space-5); }
+.date-field { display: flex; flex-direction: column; gap: var(--space-1); }
+.date-field input { padding: var(--space-2) var(--space-3); border: 1px solid var(--line); background: var(--card); color: var(--ink); font: inherit; }
+.date-range .date-range-error { flex-basis: 100%; margin: 0; }
+.report-count { display: block; margin: 0 0 var(--space-3); color: var(--ink-soft); }
+
+.stat-row { display: grid; grid-template-columns: repeat(3, 1fr); gap: var(--space-3); margin-bottom: var(--space-5); }
+.stat { display: flex; flex-direction: column; gap: var(--space-1); padding: var(--space-4); border: 1px solid var(--line); background: var(--card); }
+.stat strong { font-size: var(--text-lg); }
+.stat-profit.is-profit strong { color: var(--lime-text); }
+.stat-profit.is-loss strong { color: var(--danger); }
+
+.revenue-chart { margin: 0; border: 1px solid var(--line); background: var(--card); padding: var(--space-4); }
+.revenue-chart svg { display: block; width: 100%; height: 220px; }
+.chart-line { stroke-width: 2; vector-effect: non-scaling-stroke; }
+.chart-line-revenue { stroke: var(--lime-text); }
+.chart-line-cost { stroke: var(--petrol); }
+.chart-dot-revenue { fill: var(--lime-text); }
+.chart-dot-cost { fill: var(--petrol); }
+.chart-axis { stroke: var(--line); stroke-width: 1; vector-effect: non-scaling-stroke; }
+.chart-grid { stroke: var(--line); stroke-width: 1; stroke-dasharray: 3 4; vector-effect: non-scaling-stroke; }
+.chart-legend { display: flex; flex-wrap: wrap; gap: var(--space-4); margin-top: var(--space-3); color: var(--ink-soft); }
+.chart-key { display: inline-flex; align-items: center; gap: var(--space-2); }
+.chart-key::before { content: ""; width: 14px; height: 2px; }
+.chart-key-revenue::before { background: var(--lime-text); }
+.chart-key-cost::before { background: var(--petrol); }
+.chart-scale { margin-left: auto; }
+
+@media (max-width: 640px) {
+  .stat-row { grid-template-columns: 1fr; }
+}
+
+/* SHOP-323: refund requests review */
+.refund-decision { display: flex; align-items: center; gap: var(--space-2); flex-wrap: wrap; }
 
 /* ---- Wish list (SHOP-273, SHOP-274) ---- */
 .product-card-wrap { position: relative; display: flex; }
