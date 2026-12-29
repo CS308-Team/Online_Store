@@ -19,3 +19,6 @@ SHOP-*-notes.md
 .DS_Store
 .idea/
 .vscode/
+
+# Files sent in the live chat (SHOP-311)
+backend/uploads/
