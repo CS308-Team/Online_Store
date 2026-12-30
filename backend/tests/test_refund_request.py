@@ -55,12 +55,14 @@ def use_refund_db(monkeypatch, *answers):
 
 
 def make_item(status="delivered", days_ago=1, quantity=3, unit_price="40.00"):
+    now = datetime.now()
     return {
         "id": 7,
         "quantity": quantity,
         "unit_price": Decimal(unit_price),
         "status": status,
-        "created_at": datetime.now() - timedelta(days=days_ago),
+        "created_at": now - timedelta(days=days_ago),
+        "db_now": now,
     }
 
 

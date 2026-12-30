@@ -17,22 +17,14 @@ EMAIL = "refund-rules@test.local"
 SERIAL = "TEST-REFUND-RULES"
 
 
-# --- 30-day rule: the exact limit, with a clock that stands still ---
+# --- 30-day rule: the exact limit, both times come from the database ---
 
 NOW = datetime(2026, 12, 15, 12, 0, 0)
 
 
-class StoppedClock(datetime):
-    @classmethod
-    def now(cls, tz=None):
-        return NOW if tz is None else datetime.now(tz)  # the login token still needs the real time
-
-
 def ask_after(monkeypatch, age):
-    connection = use_refund_db(monkeypatch, dict(make_item(), created_at=NOW - age), already(0))
-    headers = auth()
-    monkeypatch.setattr(main, "datetime", StoppedClock)
-    return ask_refund(headers=headers), connection
+    connection = use_refund_db(monkeypatch, dict(make_item(), created_at=NOW - age, db_now=NOW), already(0))
+    return ask_refund(), connection
 
 
 @pytest.mark.parametrize("age", [timedelta(0), timedelta(days=30) - timedelta(seconds=1), timedelta(days=30)])
@@ -116,6 +108,15 @@ def test_the_30_days_start_at_the_purchase_not_at_the_delivery(shop):
     order = shop.buy(1)
     run_sql("UPDATE orders SET created_at = NOW() - INTERVAL 32 DAY WHERE id = %s", (order[0],))  # delivered today
     assert shop.ask(order, 1).status_code == 400
+
+
+@pytest.mark.parametrize("hours, status", [(-1, 201), (1, 400)])
+def test_the_limit_does_not_depend_on_the_time_zone_of_the_server(shop, hours, status):
+    # MySQL writes UTC; with the local clock of Python (UTC+3) the 30 days ended 3 hours early
+    order = shop.buy(1)
+    run_sql("UPDATE orders SET created_at = NOW() - INTERVAL 30 DAY - INTERVAL %s HOUR WHERE id = %s",
+            (hours, order[0]))
+    assert shop.ask(order, 1).status_code == status
 
 
 # --- the refund is the price that was paid ---

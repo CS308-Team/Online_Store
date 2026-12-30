@@ -1537,7 +1537,7 @@ def refund_orders( order_id: int, body: RefundRequestCreate, current_user=Depend
             with connection.cursor() as cursor:
                 cursor.execute(
                     "SELECT order_items.id, order_items.quantity, order_items.unit_price, " \
-                    "orders.status, orders.created_at " \
+                    "orders.status, orders.created_at, NOW() AS db_now " \
                     "FROM order_items " \
                     "JOIN orders ON orders.id = order_items.order_id " \
                     "WHERE order_items.id = %s AND orders.id = %s AND orders.user_id = %s ",
@@ -1551,7 +1551,8 @@ def refund_orders( order_id: int, body: RefundRequestCreate, current_user=Depend
                 if item["status"] != ORDER_DELIVERED:
                     raise HTTPException(status_code=400, detail="Only delivered products can be refunded")
 
-                if datetime.now() - item["created_at"] > timedelta(days=30):
+                # The clock of the database on both sides: Python can be in another time zone
+                if item["db_now"] - item["created_at"] > timedelta(days=30):
                     raise HTTPException(status_code=400, detail="Refund window of 30 days has passed")
 
                 cursor.execute(
