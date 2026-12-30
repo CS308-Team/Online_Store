@@ -36,13 +36,20 @@ class RefundConnection:
     def __init__(self, cursor):
         self._cursor = cursor
         self.committed = False
+        self.rolled_back = False
         self.closed = False
 
     def cursor(self):
         return self._cursor
 
+    def begin(self):
+        pass
+
     def commit(self):
         self.committed = True
+
+    def rollback(self):
+        self.rolled_back = True
 
     def close(self):
         self.closed = True
@@ -244,3 +251,30 @@ def test_missing_fields_return_422(monkeypatch):
     response = client.post("/orders/5/refunds", json={"quantity": 1}, headers=auth_header())
 
     assert response.status_code == 422
+
+
+def test_item_lookup_locks_the_row(monkeypatch):
+    # SHOP-315: two refund requests for the same item must wait for each other
+    connection = use_refund_db(monkeypatch, make_item(), already(0))
+
+    ask_refund()
+
+    assert connection._cursor.queries[0][0].rstrip().endswith("FOR UPDATE")
+
+
+def test_error_in_the_middle_rolls_back(monkeypatch):
+    connection = use_refund_db(monkeypatch, make_item(), already(0))
+
+    def broken_execute(query, params=None):
+        if query.lstrip().upper().startswith("INSERT"):
+            raise RuntimeError("database failed")
+        connection._cursor.queries.append((query, params))
+
+    connection._cursor.execute = broken_execute
+
+    with pytest.raises(RuntimeError):
+        ask_refund()
+
+    assert connection.rolled_back
+    assert not connection.committed
+    assert connection.closed
