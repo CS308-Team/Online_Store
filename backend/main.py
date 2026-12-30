@@ -1536,13 +1536,17 @@ def delete_category(category_id: int, current_user: dict = Depends(require_role(
 def refund_orders( order_id: int, body: RefundRequestCreate, current_user=Depends(require_role(CUSTOMER))):
         connection = get_connection()
         try:
+            connection.begin()
             with connection.cursor() as cursor:
+                # FOR UPDATE (SHOP-315): two requests for the same item wait for each other,
+                # so the "already requested" count below can never be read too early
                 cursor.execute(
                     "SELECT order_items.id, order_items.quantity, order_items.unit_price, " \
                     "orders.status, orders.created_at, NOW() AS db_now " \
                     "FROM order_items " \
                     "JOIN orders ON orders.id = order_items.order_id " \
-                    "WHERE order_items.id = %s AND orders.id = %s AND orders.user_id = %s ",
+                    "WHERE order_items.id = %s AND orders.id = %s AND orders.user_id = %s " \
+                    "FOR UPDATE",
                     (body.order_item_id, order_id, current_user["id"])
                 )
                 item = cursor.fetchone()
@@ -1584,7 +1588,9 @@ def refund_orders( order_id: int, body: RefundRequestCreate, current_user=Depend
                 "refund_amount": str(refund_amount),
                 "status": "requested",
             }
-
+        except Exception:
+            connection.rollback()
+            raise
         finally:
             connection.close()
            
