@@ -28,6 +28,8 @@ import SalesInvoicesPage from "./pages/SalesInvoicesPage";
 import SalesRevenuePage from "./pages/SalesRevenuePage";
 import SearchPage from "./pages/SearchPage";
 import WishlistPage from "./pages/WishlistPage";
+import SupportChatsPage from "./pages/SupportChatsPage";
+import SupportChatPage from "./pages/SupportChatPage";
 import ChatWidget from "./components/ChatWidget";
 import SessionExpiredRedirect from "./auth/SessionExpiredRedirect";
 
@@ -84,8 +86,9 @@ export default function App() {
             </Route>
           </Route>
           <Route element={<RoleRoute allowed={["Support Agent"]} />}>
-            <Route path="/support" element={<RoleHomePage title="Support dashboard"
-              description="Customer support requests will appear here." />} />
+            {/* SHOP-295, SHOP-296: the chat queue and the chat window */}
+            <Route path="/support" element={<SupportChatsPage />} />
+            <Route path="/support/chats/:id" element={<SupportChatPage />} />
           </Route>
           <Route path="*" element={<NotFoundPage />} />
         </Routes>
