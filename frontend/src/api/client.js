@@ -13,9 +13,12 @@ export class ApiError extends Error {
 // SHOP-336: fired when the backend refuses a token (expired or invalid), so the app can log out
 export const SESSION_EXPIRED = "kozalak:session-expired";
 
-export async function apiRequest(path, { method = "GET", body, token } = {}) {
-  const headers = {};
-  if (body !== undefined) headers["Content-Type"] = "application/json";
+// headers: extra headers (e.g. the live chat's X-Guest-Session).
+// A FormData body (file upload) is sent as it is; any other body as JSON.
+export async function apiRequest(path, { method = "GET", body, token, headers: extra = {} } = {}) {
+  const isForm = typeof FormData !== "undefined" && body instanceof FormData;
+  const headers = { ...extra };
+  if (body !== undefined && !isForm) headers["Content-Type"] = "application/json";
   if (token) headers.Authorization = `Bearer ${token}`;
 
   let response;
@@ -23,7 +26,7 @@ export async function apiRequest(path, { method = "GET", body, token } = {}) {
     response = await fetch(`${API_URL}${path}`, {
       method,
       headers,
-      body: body !== undefined ? JSON.stringify(body) : undefined,
+      body: body === undefined ? undefined : isForm ? body : JSON.stringify(body),
     });
   } catch {
     throw new ApiError(0, "Could not reach the server. Check your internet connection.");

@@ -28,6 +28,7 @@ import SalesInvoicesPage from "./pages/SalesInvoicesPage";
 import SalesRevenuePage from "./pages/SalesRevenuePage";
 import SearchPage from "./pages/SearchPage";
 import WishlistPage from "./pages/WishlistPage";
+import ChatWidget from "./components/ChatWidget";
 import SessionExpiredRedirect from "./auth/SessionExpiredRedirect";
 
 // Sales manager pages that exist so far, linked from the sales dashboard
@@ -89,7 +90,8 @@ export default function App() {
           <Route path="*" element={<NotFoundPage />} />
         </Routes>
       </main>
-      {/* SHOP-336: back to the login page when the session ends */}
+      {/* SHOP-290: live chat on every page; SHOP-336: back to login when the session ends */}
+      <ChatWidget />
       <SessionExpiredRedirect />
     </>
   );

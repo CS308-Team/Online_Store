@@ -512,3 +512,47 @@ a.cart-line-name:hover { text-decoration: underline; text-underline-offset: 4px;
   .wishlist-item-art { width: 72px; }
   .wishlist-item-actions { grid-column: 1 / -1; flex-direction: row; flex-wrap: wrap; justify-content: flex-start; align-items: center; }
 }
+
+/* ---- Live chat (SHOP-290, 291, 295, 296, 329, 330, 333) ---- */
+.chat-widget { position: fixed; right: var(--space-5); bottom: var(--space-5); z-index: 40; display: flex; flex-direction: column; align-items: flex-end; gap: var(--space-3); }
+.chat-toggle { box-shadow: 0 6px 20px rgba(0, 0, 0, .18); }
+.chat-panel { width: min(380px, calc(100vw - 2 * var(--space-5))); max-height: min(620px, calc(100vh - 120px)); display: flex; flex-direction: column; padding: var(--space-4); gap: var(--space-3); box-shadow: 0 12px 40px rgba(0, 0, 0, .18); }
+.chat-panel-head { display: flex; justify-content: space-between; align-items: flex-start; gap: var(--space-3); }
+.chat-panel-title { font-size: 1.05rem; margin: 0; }
+.chat-start { display: flex; flex-direction: column; gap: var(--space-3); align-items: flex-start; }
+.chat-session { display: flex; flex-direction: column; gap: var(--space-2); min-height: 0; flex: 1; }
+.chat-status { color: var(--muted); }
+.chat-empty { padding: var(--space-4) 0; }
+.chat-messages { list-style: none; margin: 0; padding: 0; display: flex; flex-direction: column; gap: var(--space-2); overflow-y: auto; min-height: 120px; max-height: 340px; }
+.chat-message { align-self: flex-start; max-width: 85%; background: var(--paper-2, #f2ede6); border-radius: var(--radius); padding: var(--space-2) var(--space-3); display: flex; flex-direction: column; gap: 2px; }
+.chat-message.is-mine { align-self: flex-end; background: var(--ink); color: var(--paper); }
+.chat-message.is-mine .chat-sender, .chat-message.is-mine .chat-time, .chat-message.is-mine a { color: inherit; opacity: .8; }
+.chat-text { margin: 0; white-space: pre-wrap; overflow-wrap: anywhere; }
+.chat-time { align-self: flex-end; opacity: .7; }
+.chat-image { display: block; max-width: 220px; max-height: 220px; border-radius: var(--radius); }
+.chat-video { display: block; max-width: 240px; border-radius: var(--radius); }
+.chat-pdf { display: inline-flex; gap: var(--space-2); align-items: center; text-decoration: underline; }
+.chat-composer { display: flex; flex-direction: column; gap: var(--space-2); }
+.chat-input { width: 100%; resize: vertical; }
+.chat-composer-actions { display: flex; justify-content: flex-end; gap: var(--space-2); }
+.chat-end { align-self: flex-start; font-size: .85rem; }
+.support-chat-list { list-style: none; padding: 0; margin: 0; display: flex; flex-direction: column; gap: var(--space-3); }
+.support-chat-item { display: flex; justify-content: space-between; align-items: center; gap: var(--space-4); padding: var(--space-4); }
+.support-chat-body { display: flex; flex-direction: column; gap: 2px; min-width: 0; }
+.support-chat-last { margin: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; max-width: 60ch; }
+.segmented { display: flex; gap: var(--space-2); }
+.support-chat-layout { display: grid; grid-template-columns: minmax(0, 2fr) minmax(240px, 1fr); gap: var(--space-4); align-items: start; }
+.support-chat-window { padding: var(--space-4); display: flex; flex-direction: column; gap: var(--space-3); }
+.support-chat-window .chat-messages { max-height: 55vh; }
+.support-customer { padding: var(--space-4); display: flex; flex-direction: column; gap: var(--space-1); }
+.support-customer-name { margin: 0; font-size: 1.1rem; }
+.support-customer p { margin: 0; }
+.support-customer-heading { margin: var(--space-3) 0 var(--space-1); font-size: .95rem; }
+.support-customer-list { list-style: none; padding: 0; margin: 0; display: flex; flex-direction: column; gap: var(--space-1); }
+.support-customer-list li { display: flex; justify-content: space-between; gap: var(--space-2); align-items: center; }
+@media (max-width: 800px) {
+  .support-chat-layout { grid-template-columns: 1fr; }
+}
+@media (max-width: 600px) {
+  .chat-widget { right: var(--space-3); bottom: var(--space-3); }
+}
