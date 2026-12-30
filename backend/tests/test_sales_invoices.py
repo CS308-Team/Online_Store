@@ -132,8 +132,9 @@ def test_sales_manager_missing_invoice_pdf_returns_404(monkeypatch):
     assert response.json() == {"detail": "Invoice not found"}
 
 
-def test_support_agent_still_gets_only_own_invoices(monkeypatch):
+def test_support_agent_cannot_open_an_invoice(monkeypatch):  # SHOP-341: only customers and managers
     cursor, _ = use_fake_db(monkeypatch)
-    client.get("/orders/12/invoice", headers=auth_header(user_id=8, role="Support Agent"))
-    _, order_params = cursor.queries[0]
-    assert order_params == (12, 8)
+    for path in ("/orders/12/invoice", "/orders/12/invoice/pdf"):
+        response = client.get(path, headers=auth_header(user_id=8, role="Support Agent"))
+        assert response.status_code == 403, path
+    assert cursor.queries == []
