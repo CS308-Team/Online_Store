@@ -28,6 +28,7 @@ import SalesInvoicesPage from "./pages/SalesInvoicesPage";
 import SalesRevenuePage from "./pages/SalesRevenuePage";
 import SearchPage from "./pages/SearchPage";
 import WishlistPage from "./pages/WishlistPage";
+import SessionExpiredRedirect from "./auth/SessionExpiredRedirect";
 
 // Sales manager pages that exist so far, linked from the sales dashboard
 const SALES_LINKS = [
@@ -88,6 +89,8 @@ export default function App() {
           <Route path="*" element={<NotFoundPage />} />
         </Routes>
       </main>
+      {/* SHOP-336: back to the login page when the session ends */}
+      <SessionExpiredRedirect />
     </>
   );
 }

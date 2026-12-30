@@ -10,6 +10,9 @@ export class ApiError extends Error {
   }
 }
 
+// SHOP-336: fired when the backend refuses a token (expired or invalid), so the app can log out
+export const SESSION_EXPIRED = "kozalak:session-expired";
+
 export async function apiRequest(path, { method = "GET", body, token } = {}) {
   const headers = {};
   if (body !== undefined) headers["Content-Type"] = "application/json";
@@ -27,6 +30,7 @@ export async function apiRequest(path, { method = "GET", body, token } = {}) {
   }
 
   const data = await response.json().catch(() => null);
+  if (response.status === 401 && token) window.dispatchEvent(new Event(SESSION_EXPIRED));
   if (!response.ok) throw new ApiError(response.status, data?.detail ?? null);
   return data;
 }

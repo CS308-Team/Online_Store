@@ -1,4 +1,5 @@
 import { useCallback, useEffect, useState } from "react";
+import { SESSION_EXPIRED } from "../api/client";
 import { AuthContext } from "./context";
 import { decodeToken, isExpired } from "./token";
 
@@ -24,6 +25,8 @@ function readStoredAuth() {
 
 export function AuthProvider({ children }) {
   const [auth, setAuth] = useState(readStoredAuth);
+  // SHOP-336: true after the session ended by itself (token expired or refused), until the next login
+  const [sessionExpired, setSessionExpired] = useState(false);
 
   const login = useCallback(({ access_token, role }) => {
     const payload = decodeToken(access_token);
@@ -34,6 +37,7 @@ export function AuthProvider({ children }) {
       /* storage blocked: the session only lasts in this tab */
     }
     setAuth(next);
+    setSessionExpired(false);
     return next;
   }, []);
 
@@ -42,13 +46,26 @@ export function AuthProvider({ children }) {
     setAuth(null);
   }, []);
 
+  // SHOP-336: the session ended without the user logging out → log out and say why on the login page
+  const expire = useCallback(() => {
+    logout();
+    setSessionExpired(true);
+  }, [logout]);
+
   // Log out automatically when the token expires
   useEffect(() => {
     if (!auth?.exp) return;
     const ms = Math.max(0, auth.exp * 1000 - Date.now());
-    const timer = setTimeout(logout, Math.min(ms, 2 ** 31 - 1));
+    const timer = setTimeout(expire, Math.min(ms, 2 ** 31 - 1));
     return () => clearTimeout(timer);
-  }, [auth, logout]);
+  }, [auth, expire]);
+
+  // ...or as soon as the backend refuses the token (api/client.js sends this event on a 401)
+  useEffect(() => {
+    const onExpired = () => { if (auth) expire(); };
+    window.addEventListener(SESSION_EXPIRED, onExpired);
+    return () => window.removeEventListener(SESSION_EXPIRED, onExpired);
+  }, [auth, expire]);
 
   // Keep this tab in sync when the user logs in or out in another tab
   useEffect(() => {
@@ -58,7 +75,7 @@ export function AuthProvider({ children }) {
   }, []);
 
   return (
-    <AuthContext.Provider value={{ auth, isLoggedIn: Boolean(auth), login, logout }}>
+    <AuthContext.Provider value={{ auth, isLoggedIn: Boolean(auth), login, logout, sessionExpired }}>
       {children}
     </AuthContext.Provider>
   );

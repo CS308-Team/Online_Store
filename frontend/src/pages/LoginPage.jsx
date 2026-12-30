@@ -14,9 +14,11 @@ import { validateLogin } from "../utils/validation";
 export default function LoginPage() {
   const navigate = useNavigate();
   const location = useLocation();
-  const { auth, login } = useAuth();
+  const { auth, login, sessionExpired } = useAuth();
   const cart = useCart();
   const registeredEmail = location.state?.registeredEmail;
+  // SHOP-336: the session ended by itself (also when a protected page sent the user here first)
+  const expired = Boolean(location.state?.expired) || sessionExpired;
   // SHOP-118: the protected page the user tried to open (e.g. /checkout)
   const returnPath = safeReturnPath(location.state?.from);
 
@@ -77,7 +79,10 @@ export default function LoginPage() {
         <span className="mono-xs">Welcome back</span>
         <h2 className="form-title">Log in</h2>
 
-        {isCheckoutPath(returnPath) && !registeredEmail && !formError && (
+        {expired && !formError && (
+          <p className="form-notice" role="status">Your session has expired. Please log in again.</p>
+        )}
+        {isCheckoutPath(returnPath) && !registeredEmail && !expired && !formError && (
           <p className="form-notice" role="status">Log in to continue to checkout. Your cart will be kept.</p>
         )}
         {registeredEmail && !formError && (
