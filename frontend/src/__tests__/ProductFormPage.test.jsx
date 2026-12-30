@@ -48,7 +48,6 @@ function fillAll() {
   type("Serial number", "BN-1577-01");
   type("Description", "John Coltrane, Blue Note 1957");
   type("Category", "1");
-  type("Price (₺)", "900");
   type("Stock", "4");
   type("Warranty status", "No warranty");
   type("Distributor", "Blue Note");
@@ -60,10 +59,13 @@ describe("product form helpers", () => {
     expect(values).toMatchObject({ serialNumber: "RG-001", stock: "12", categoryId: "2", cost: "6250.00" });
     expect(toProductPayload(values)).toEqual({
       name: "Rega Planar 1", model: "P1", serial_number: "RG-001", description: "Belt-drive turntable",
-      quantity_in_stock: 12, price: 12500, warranty_status: "2 years", distributor: "Rega UK", category_id: 2, cost: 6250,
+      quantity_in_stock: 12, warranty_status: "2 years", distributor: "Rega UK", category_id: 2, cost: 6250,
     });
   });
-  it("sends no cost when it is left empty, so the backend uses 50% of the price", () => {
+  it("never sends a price, because the sales manager sets it (SHOP-255)", () => {
+    expect(toProductPayload(fromProduct(rega))).not.toHaveProperty("price");
+  });
+  it("sends no cost when it is left empty, so the backend uses 50% of the first price", () => {
     expect(toProductPayload({ ...fromProduct(rega), cost: "  " }).cost).toBeNull();
   });
   it("explains save problems", () => {
@@ -74,15 +76,17 @@ describe("product form helpers", () => {
 });
 
 describe("ProductFormPage", () => {
-  it("has every requirement 9 field plus cost", async () => {
+  it("has every requirement 9 field plus cost, but no price", async () => {
     mockApi();
     renderAt("/product-manager/products/new");
     await screen.findByRole("heading", { name: "New product" });
-    for (const label of ["Name", "Model", "Serial number", "Description", "Stock", "Price (₺)",
+    for (const label of ["Name", "Model", "Serial number", "Description", "Stock",
       "Warranty status", "Distributor", "Category", "Cost (₺)"]) {
       expect(screen.getByLabelText(label)).toBeTruthy();
     }
-    expect(screen.getByLabelText("Cost (₺)").getAttribute("placeholder")).toBe("Defaults to 50% of price");
+    expect(screen.queryByLabelText("Price (₺)")).toBeNull();
+    expect(screen.getByText("The price is set by the sales manager.")).toBeTruthy();
+    expect(screen.getByText("Defaults to 50% of the first price set by the sales manager.")).toBeTruthy();
     expect(screen.getAllByRole("option").map((o) => o.textContent)).toEqual(["Choose a category", "Vinyl", "Turntables"]);
   });
 
@@ -96,23 +100,25 @@ describe("ProductFormPage", () => {
     expect(await screen.findByText("“Blue Train LP” was added.")).toBeTruthy();
     expect(bodyOf(fetchMock, "POST")).toEqual({
       name: "Blue Train LP", model: "BN-1577", serial_number: "BN-1577-01", description: "John Coltrane, Blue Note 1957",
-      quantity_in_stock: 4, price: 900, warranty_status: "No warranty", distributor: "Blue Note", category_id: 1, cost: null,
+      quantity_in_stock: 4, warranty_status: "No warranty", distributor: "Blue Note", category_id: 1, cost: null,
     });
     expect(fetchMock.mock.calls.find(([, o]) => o?.method === "POST")[1].headers.Authorization).toBe("Bearer t0k");
   });
 
   it("fills the form when editing and saves with PUT", async () => {
-    const fetchMock = mockApi({ "PUT /products/5": json(200, { ...rega, price: "11900.00" }) });
+    const fetchMock = mockApi({ "PUT /products/5": json(200, { ...rega, quantity_in_stock: 7 }) });
     renderAt("/product-manager/products/5/edit");
     await screen.findByRole("heading", { name: "Edit product" });
     await waitFor(() => expect(screen.getByLabelText("Name").value).toBe("Rega Planar 1"));
     expect(screen.getByLabelText("Category").value).toBe("2");
     expect(screen.getByLabelText("Cost (₺)").value).toBe("6250.00");
 
-    type("Price (₺)", "11900");
+    type("Stock", "7");
     fireEvent.click(screen.getByRole("button", { name: "Save changes" }));
     expect(await screen.findByText("“Rega Planar 1” was saved.")).toBeTruthy();
-    expect(bodyOf(fetchMock, "PUT")).toMatchObject({ price: 11900, serial_number: "RG-001", cost: 6250 });
+    const body = bodyOf(fetchMock, "PUT");
+    expect(body).toMatchObject({ quantity_in_stock: 7, serial_number: "RG-001", cost: 6250 });
+    expect(body).not.toHaveProperty("price");
   });
 
   it("loads the product with the manager's token so the saved cost is kept", async () => {

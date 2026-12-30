@@ -1,16 +1,20 @@
+import { startTransition } from "react";
 import { Link, NavLink, useLocation, useNavigate, useSearchParams } from "react-router-dom";
 import { useAuth } from "../auth/useAuth";
 import { useCart } from "../cart/useCart";
 import { usePendingReviewCount } from "../reviews/usePendingReviewCount";
+import { useWishlist } from "../wishlist/useWishlist";
 import { ROLE_LABEL, homePathFor, menuFor } from "../auth/roles";
 import wordmarkUrl from "../assets/brand/wordmark.svg";
 import SearchBar from "./SearchBar";
 import CategoryMenu from "./CategoryMenu";
+import NotificationMenu from "./NotificationMenu";
 
 // Top bar of the site: logo, search bar (SHOP-98), log in / log out (SHOP-108).
 export default function Header() {
   const { auth, logout } = useAuth();
   const { count } = useCart();
+  const wishlistCount = useWishlist().count; // SHOP-274
   // the shop (cart) is for guests and customers; staff roles only see their panels
   const shopper = !auth || auth.role === "Customer";
   // SHOP-189: comments waiting for approval, shown next to "Comments" for product managers
@@ -20,9 +24,15 @@ export default function Header() {
   const [params] = useSearchParams();
   const urlQuery = location.pathname === "/search" ? params.get("q") ?? "" : "";
 
+  // SHOP-370: the router changes pages in a transition, so logging out in the same
+  // transition shows the home page and the logged-out header together. Otherwise the
+  // route guard of the page being left sends the user to the login page first, with
+  // that page saved as the return page for whoever logs in next.
   const handleLogout = () => {
-    logout();
-    navigate("/", { replace: true });
+    startTransition(() => {
+      navigate("/", { replace: true });
+      logout();
+    });
   };
 
   return (
@@ -54,6 +64,13 @@ export default function Header() {
               })}
               {auth.role === "Customer"
                 ? <>
+                    {/* SHOP-277: wish list discount notifications */}
+                    <NotificationMenu token={auth.token} />
+                    {/* SHOP-274: wish list page, with how many products are saved */}
+                    <NavLink to="/wishlist" className="mono header-menu-link header-cart"
+                      aria-label={wishlistCount ? `Wish list, ${wishlistCount} ${wishlistCount === 1 ? "product" : "products"}` : "Wish list"}>
+                      Wish list{wishlistCount > 0 && <span className="header-cart-count">{wishlistCount}</span>}
+                    </NavLink>
                     <NavLink to="/orders" className="mono header-menu-link">Orders</NavLink>
                     <NavLink to="/profile" className="mono header-menu-link">Profile</NavLink>
                   </>

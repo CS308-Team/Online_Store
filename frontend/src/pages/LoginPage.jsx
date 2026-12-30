@@ -3,7 +3,7 @@ import { Link, Navigate, useLocation, useNavigate } from "react-router-dom";
 import { loginUser } from "../api/auth";
 import { useAuth } from "../auth/useAuth";
 import { isCheckoutPath, safeReturnPath } from "../auth/redirect";
-import { homePathFor } from "../auth/roles";
+import { homePathFor, isStaffPath } from "../auth/roles";
 import { mergeCartAfterLogin } from "../cart/mergeAfterLogin";
 import { useCart } from "../cart/useCart";
 import FormField from "../components/FormField";
@@ -48,7 +48,8 @@ export default function LoginPage() {
       const result = await loginUser({ email: values.email.trim(), password: values.password });
       const session = login(result);
       // Customers go back to the page they came from; staff go to their own home page
-      let target = session.role === "Customer" && returnPath ? returnPath : homePathFor(session.role);
+      // SHOP-370: a staff page saved as the return page (left behind by the previous user) is skipped
+      let target = session.role === "Customer" && returnPath && !isStaffPath(returnPath) ? returnPath : homePathFor(session.role);
 
       // SHOP-117: send the guest cart to the account and show the merged cart
       if (session.role === "Customer") {

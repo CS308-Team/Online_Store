@@ -16,6 +16,12 @@ export const ROLE_LABEL = {
 
 export const homePathFor = (role) => ROLE_HOME[role] ?? "/";
 
+// SHOP-370: pages under a staff role's home ("/sales", "/product-manager", "/support")
+// belong to that role, so a customer is never sent there after logging in.
+const STAFF_HOMES = Object.entries(ROLE_HOME).filter(([role]) => role !== "Customer").map(([, path]) => path);
+export const isStaffPath = (path) =>
+  typeof path === "string" && STAFF_HOMES.some((home) => path === home || path.startsWith(`${home}/`) || path.startsWith(`${home}?`));
+
 // extra header links for each role; guests and customers only see the shop
 export const ROLE_MENU = {
   "Sales Manager": [{ to: "/sales", label: "Sales dashboard" }],

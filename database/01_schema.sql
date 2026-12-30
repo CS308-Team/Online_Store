@@ -138,3 +138,42 @@ CREATE TABLE refund_requests(
     FOREIGN KEY (order_item_id) REFERENCES order_items(id),
     FOREIGN KEY (user_id)       REFERENCES users(id)
 );
+
+-- SHOP-293 (story SHOP-262): live chat. A chat belongs to a customer (user_id) or to a guest (guest_session_id).
+CREATE TABLE conversations (
+    id               INT AUTO_INCREMENT PRIMARY KEY,
+    user_id          INT         NULL,
+    guest_session_id VARCHAR(64) NULL,
+    agent_id         INT         NULL,                       -- SHOP-298: the support agent who claimed it
+    status           VARCHAR(20) NOT NULL DEFAULT 'waiting', -- 'waiting' | 'active' | 'closed'
+    created_at       DATETIME    NOT NULL DEFAULT CURRENT_TIMESTAMP,
+    claimed_at       DATETIME    NULL,
+    closed_at        DATETIME    NULL,
+    CHECK ((user_id IS NULL) <> (guest_session_id IS NULL)),  -- exactly one owner
+    INDEX (status, created_at),
+    INDEX (guest_session_id),
+    FOREIGN KEY (user_id)  REFERENCES users(id),
+    FOREIGN KEY (agent_id) REFERENCES users(id)
+);
+
+CREATE TABLE messages (
+    id              INT AUTO_INCREMENT PRIMARY KEY,
+    conversation_id INT         NOT NULL,
+    sender_id       INT         NULL,      -- NULL: written by a guest
+    sender_role     VARCHAR(20) NOT NULL,  -- 'customer' | 'agent'
+    body            TEXT        NULL,      -- NULL: a file without a text (SHOP-311)
+    created_at      DATETIME    NOT NULL DEFAULT CURRENT_TIMESTAMP,
+    FOREIGN KEY (conversation_id) REFERENCES conversations(id) ON DELETE CASCADE,
+    FOREIGN KEY (sender_id)       REFERENCES users(id)
+);
+
+-- SHOP-311: files sent in the chat. The file itself is in backend/uploads/chat under stored_name.
+CREATE TABLE chat_attachments (
+    id           INT AUTO_INCREMENT PRIMARY KEY,
+    message_id   INT          NOT NULL UNIQUE,
+    file_name    VARCHAR(200) NOT NULL,
+    stored_name  VARCHAR(64)  NOT NULL,
+    content_type VARCHAR(100) NOT NULL,
+    size_bytes   INT          NOT NULL,
+    FOREIGN KEY (message_id) REFERENCES messages(id) ON DELETE CASCADE
+);

@@ -1,11 +1,20 @@
 import { useEffect, useRef, useState } from "react";
 import { Link } from "react-router-dom";
-import { getMyOrders } from "../api/orders";
+import { cancelOrder, getMyOrders } from "../api/orders";
 import { useAuth } from "../auth/useAuth";
+import ConfirmDialog from "../components/ConfirmDialog";
 import OrderStatusBadge from "../components/OrderStatusBadge";
 import VinylLoader from "../components/VinylLoader";
 import { formatPrice } from "../utils/format";
 import { normalizeStatus, statusInfo } from "../utils/orderStatus";
+
+// SHOP-287: an order can only be cancelled while it is still processing.
+const cancelErrorMessage = (error) => {
+  if (error.status === 0) return error.message;
+  if (error.status === 400) return "This order can no longer be cancelled.";
+  if (error.status === 404) return "This order no longer exists.";
+  return "Couldn't cancel the order. Please try again.";
+};
 
 // SHOP-125 (story SHOP-90): The customer sees their past orders and the status of each one.
 // Newest first. Each order links to its invoice.
@@ -30,6 +39,9 @@ export default function OrderHistoryPage() {
   const [state, setState] = useState({ token: null, orders: null, error: null });
   const [reload, setReload] = useState(0);
   const latestRequest = useRef(0);
+  // SHOP-287: order cancellation. confirming holds the order_id waiting for the dialog.
+  const [confirming, setConfirming] = useState(null);
+  const [cancelState, setCancelState] = useState({ busyId: null, errors: {} });
 
   useEffect(() => {
     const request = ++latestRequest.current;
@@ -55,6 +67,22 @@ export default function OrderHistoryPage() {
   }
 
   const { orders } = state;
+
+  // the dialog confirms first, so the order is never cancelled by a single click
+  const runCancel = (orderId) => {
+    setConfirming(null);
+    setCancelState((c) => ({ busyId: orderId, errors: { ...c.errors, [orderId]: "" } }));
+    cancelOrder(orderId, auth.token)
+      .then(() => setState((s) => ({
+        ...s,
+        orders: s.orders.map((o) => (o.order_id === orderId ? { ...o, status: "cancelled" } : o)),
+      })))
+      .catch((error) => setCancelState((c) => ({ ...c, errors: { ...c.errors, [orderId]: cancelErrorMessage(error) } })))
+      .finally(() => setCancelState((c) => ({ ...c, busyId: null })));
+  };
+
+  const confirmingOrder = confirming == null ? null : orders.find((o) => o.order_id === confirming);
+
   return (
     <section className="page orders-page">
       <div className="section-head">
@@ -71,8 +99,22 @@ export default function OrderHistoryPage() {
         </div>
       ) : (
         <ol className="order-list">
-          {orders.map((order) => <OrderCard key={order.order_id} order={order} />)}
+          {orders.map((order) => (
+            <OrderCard key={order.order_id} order={order}
+              busy={cancelState.busyId === order.order_id}
+              error={cancelState.errors[order.order_id]}
+              onRequestCancel={() => setConfirming(order.order_id)} />
+          ))}
         </ol>
+      )}
+
+      {confirmingOrder && (
+        <ConfirmDialog
+          title={`Cancel order #${confirmingOrder.order_id}?`}
+          message="The products go back to the store and the order is cancelled. This can't be undone."
+          confirmLabel="Cancel order"
+          onConfirm={() => runCancel(confirmingOrder.order_id)}
+          onCancel={() => setConfirming(null)} />
       )}
     </section>
   );
@@ -80,10 +122,12 @@ export default function OrderHistoryPage() {
 
 const STEPS = ["Processing", "In transit", "Delivered"];
 
-function OrderCard({ order }) {
+function OrderCard({ order, busy, error, onRequestCancel }) {
   const { step } = statusInfo(order.status);
   // SHOP-185: products can be reviewed once the order is delivered
   const delivered = normalizeStatus(order.status) === "delivered";
+  // SHOP-287: only a processing order can still be cancelled
+  const canCancel = normalizeStatus(order.status) === "processing";
   const date = formatDate(order.created_at);
   return (
     <li className="card order-card">
@@ -131,8 +175,17 @@ function OrderCard({ order }) {
         <span className="order-total">
           <span className="mono-xs">Total</span> {formatPrice(order.total_price)}
         </span>
-        <Link to={`/invoice/${order.order_id}`} className="link">View invoice</Link>
+        <div className="order-card-actions">
+          {canCancel && (
+            <button type="button" className="btn btn-sm btn-ghost order-cancel" disabled={busy}
+              onClick={onRequestCancel}>
+              {busy ? "Cancelling…" : "Cancel order"}
+            </button>
+          )}
+          <Link to={`/invoice/${order.order_id}`} className="link">View invoice</Link>
+        </div>
       </footer>
+      {error && <p className="field-error order-cancel-error" role="alert">{error}</p>}
     </li>
   );
 }

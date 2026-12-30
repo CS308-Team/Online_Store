@@ -14,6 +14,7 @@ export default defineConfig({
       '/api': {
         target: backendUrl,
         changeOrigin: true,
+        ws: true, // live chat WebSocket (SHOP-292)
         rewrite: (path) => path.replace(/^\/api/, ''),
       },
     },

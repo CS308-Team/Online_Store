@@ -9,7 +9,7 @@ afterEach(() => { cleanup(); vi.restoreAllMocks(); });
 
 const valid = {
   name: "Blue Train LP", model: "BN-1577", serialNumber: "BN-1577-01", description: "John Coltrane",
-  stock: "4", price: "900", warrantyStatus: "No warranty", distributor: "Blue Note", categoryId: "1", cost: "",
+  stock: "4", warrantyStatus: "No warranty", distributor: "Blue Note", categoryId: "1", cost: "",
 };
 const errorsFor = (changes) => validateProduct({ ...valid, ...changes });
 
@@ -19,15 +19,12 @@ describe("validateProduct", () => {
   });
   it("needs every field except cost", () => {
     expect(Object.keys(validateProduct(EMPTY_PRODUCT)).sort()).toEqual(
-      ["categoryId", "description", "distributor", "model", "name", "price", "serialNumber", "stock", "warrantyStatus"]);
+      ["categoryId", "description", "distributor", "model", "name", "serialNumber", "stock", "warrantyStatus"]);
     expect(errorsFor({ name: "   " }).name).toBe("Enter the name.");
     expect(errorsFor({ categoryId: "" }).categoryId).toBe("Choose a category.");
   });
-  it("needs a price above 0 with at most two decimals", () => {
-    expect(errorsFor({ price: "0" }).price).toBe("Price must be more than 0.");
-    expect(errorsFor({ price: "-5" }).price).toBe("Enter a price like 249.99.");
-    expect(errorsFor({ price: "9.999" }).price).toBe("Enter a price like 249.99.");
-    expect(errorsFor({ price: "0.50" }).price).toBeUndefined();
+  it("does not check a price, the sales manager sets it (SHOP-255)", () => {
+    expect(validateProduct(EMPTY_PRODUCT)).not.toHaveProperty("price");
   });
   it("needs a whole stock of 0 or more", () => {
     expect(errorsFor({ stock: "0" }).stock).toBeUndefined();
@@ -48,12 +45,12 @@ describe("validateProduct", () => {
 describe("mapProductServerErrors", () => {
   it("puts FastAPI's messages on the matching fields", () => {
     expect(mapProductServerErrors([
-      { loc: ["body", "price"], msg: "Input should be greater than 0" },
+      { loc: ["body", "cost"], msg: "Input should be greater than or equal to 0" },
       { loc: ["body", "quantity_in_stock"], msg: "Input should be greater than or equal to 0" },
       { loc: ["body", "serial_number"], msg: "Field required" },
       { loc: ["body", "unknown"], msg: "ignored" },
     ])).toEqual({
-      price: "Input should be greater than 0",
+      cost: "Input should be greater than or equal to 0",
       stock: "Input should be greater than or equal to 0",
       serialNumber: "Field required",
     });
@@ -87,7 +84,7 @@ const posts = (fetchMock) => fetchMock.mock.calls.filter(([, o]) => o?.method ==
 
 function fillValid() {
   type("Name", valid.name); type("Model", valid.model); type("Serial number", valid.serialNumber);
-  type("Description", valid.description); type("Category", "1"); type("Price (₺)", valid.price);
+  type("Description", valid.description); type("Category", "1");
   type("Stock", valid.stock); type("Warranty status", valid.warrantyStatus); type("Distributor", valid.distributor);
 }
 
@@ -100,7 +97,7 @@ describe("ProductFormPage validation", () => {
 
     expect(screen.getByRole("alert").textContent).toBe("Some fields need attention.");
     expect(errorOf("Name")).toBe("Enter the name.");
-    expect(errorOf("Price (₺)")).toBe("Enter the price.");
+    expect(errorOf("Stock")).toBe("Enter the stock.");
     expect(errorOf("Category")).toBe("Choose a category.");
     expect(document.activeElement.id).toBe("name");
     expect(posts(fetchMock)).toHaveLength(0);
@@ -110,22 +107,22 @@ describe("ProductFormPage validation", () => {
     mockApi();
     renderForm();
     await screen.findByRole("heading", { name: "New product" });
-    type("Price (₺)", "0");
-    fireEvent.blur(screen.getByLabelText("Price (₺)"));
-    expect(errorOf("Price (₺)")).toBe("Price must be more than 0.");
-    type("Price (₺)", "12");
-    expect(errorOf("Price (₺)")).toBeUndefined();
+    type("Stock", "-1");
+    fireEvent.blur(screen.getByLabelText("Stock"));
+    expect(errorOf("Stock")).toBe("Stock must be a whole number, 0 or more.");
+    type("Stock", "12");
+    expect(errorOf("Stock")).toBeUndefined();
   });
 
   it("shows the API's validation errors next to the fields", async () => {
-    mockApi(json(422, { detail: [{ loc: ["body", "price"], msg: "Input should be less than 1000000" }] }));
+    mockApi(json(422, { detail: [{ loc: ["body", "cost"], msg: "Input should be less than 1000000" }] }));
     renderForm();
     await screen.findByRole("heading", { name: "New product" });
     fillValid();
     fireEvent.click(screen.getByRole("button", { name: "Add product" }));
 
     expect((await screen.findByRole("alert")).textContent).toContain("Check the highlighted fields");
-    expect(errorOf("Price (₺)")).toBe("Input should be less than 1000000");
+    expect(errorOf("Cost (₺)")).toBe("Input should be less than 1000000");
   });
 
   it("marks the serial number when another product uses it", async () => {

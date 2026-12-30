@@ -10,3 +10,6 @@ PyJWT
 python-dotenv
 reportlab
 aiosmtpd
+redis
+websockets
+python-multipart

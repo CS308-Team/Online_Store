@@ -7,6 +7,7 @@ import CategoryManagerPage from "./pages/CategoryManagerPage";
 import CategoryPage from "./pages/CategoryPage";
 import CheckoutPage from "./pages/CheckoutPage";
 import DeliveryListPage from "./pages/DeliveryListPage";
+import DiscountPage from "./pages/DiscountPage";
 import ForbiddenPage from "./pages/ForbiddenPage";
 import HomePage from "./pages/HomePage";
 import InvoiceListPage from "./pages/InvoiceListPage";
@@ -15,13 +16,27 @@ import LoginPage from "./pages/LoginPage";
 import NotFoundPage from "./pages/NotFoundPage";
 import OrderHistoryPage from "./pages/OrderHistoryPage";
 import PendingReviewsPage from "./pages/PendingReviewsPage";
+import PriceListPage from "./pages/PriceListPage";
 import ProfilePage from "./pages/ProfilePage";
 import ProductDetailPage from "./pages/ProductDetailPage";
 import ProductFormPage from "./pages/ProductFormPage";
 import ProductStockPage from "./pages/ProductStockPage";
+import RefundRequestsPage from "./pages/RefundRequestsPage";
 import RegisterPage from "./pages/RegisterPage";
 import RoleHomePage from "./pages/RoleHomePage";
+import SalesInvoicesPage from "./pages/SalesInvoicesPage";
+import SalesRevenuePage from "./pages/SalesRevenuePage";
 import SearchPage from "./pages/SearchPage";
+import WishlistPage from "./pages/WishlistPage";
+
+// Sales manager pages that exist so far, linked from the sales dashboard
+const SALES_LINKS = [
+  { to: "/sales/prices", label: "Prices", text: "Set the price of new products and change existing prices." },
+  { to: "/sales/discounts", label: "Discounts", text: "Give a discount on selected products or end one." },
+  { to: "/sales/invoices", label: "Invoices", text: "List invoices in a date range." }, // SHOP-280
+  { to: "/sales/revenue", label: "Revenue", text: "Revenue, cost and profit between two dates." }, // SHOP-284
+  { to: "/sales/refunds", label: "Refunds", text: "Approve or reject customer refund requests." }, // SHOP-323
+];
 
 export default function App() {
   return (
@@ -42,10 +57,16 @@ export default function App() {
             <Route path="/invoice/:orderId" element={<InvoicePage />} />
             <Route path="/profile" element={<ProfilePage />} />
             <Route path="/orders" element={<OrderHistoryPage />} />
+            <Route path="/wishlist" element={<WishlistPage />} />
           </Route>
           <Route element={<RoleRoute allowed={["Sales Manager"]} />}>
             <Route path="/sales" element={<RoleHomePage title="Sales dashboard"
-              description="Prices, discounts and invoices will appear here." />} />
+              description="Prices, discounts, invoices and revenue for the store." links={SALES_LINKS} />} />
+            <Route path="/sales/prices" element={<PriceListPage />} />
+            <Route path="/sales/discounts" element={<DiscountPage />} />
+            <Route path="/sales/invoices" element={<SalesInvoicesPage />} />
+            <Route path="/sales/revenue" element={<SalesRevenuePage />} />
+            <Route path="/sales/refunds" element={<RefundRequestsPage />} />
           </Route>
           <Route element={<RoleRoute allowed={["Product Manager"]} />}>
             <Route element={<ManagerLayout />}>
