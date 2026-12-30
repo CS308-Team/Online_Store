@@ -1,7 +1,6 @@
 import { useEffect, useState } from "react";
 import { useSearchParams } from "react-router-dom";
-import { getDeliveries, updateOrderStatus } from "../api/orders";
-import { listProducts } from "../api/products";
+import { getDeliveryOrders, updateOrderStatus } from "../api/orders";
 import { useAuth } from "../auth/useAuth";
 import ConfirmDialog from "../components/ConfirmDialog";
 import ErrorState from "../components/ErrorState";
@@ -29,7 +28,7 @@ const statusErrorMessage = (err) => {
 
 export default function DeliveryListPage() {
   const { auth } = useAuth();
-  const [state, setState] = useState({ loading: true, deliveries: [], names: {}, error: null });
+  const [state, setState] = useState({ loading: true, orders: [], error: null });
   const [reload, setReload] = useState(0); // SHOP-194: "Try again"
   const [busyOrder, setBusyOrder] = useState(null);
   const [confirming, setConfirming] = useState(null); // order waiting for "delivered" confirmation
@@ -41,18 +40,12 @@ export default function DeliveryListPage() {
 
   useEffect(() => {
     let active = true;
-    // deliveries only carry product ids; names come from the product list (the page still works without them)
-    Promise.all([getDeliveries(auth.token), listProducts().catch(() => [])])
-      .then(([deliveries, products]) => {
-        if (!active) return;
-        const names = Object.fromEntries(products.map((p) => [p.id, p.name]));
-        setState({ loading: false, deliveries, names, error: null });
-      })
-      .catch((error) => active && setState({ loading: false, deliveries: [], names: {}, error }));
+    getDeliveryOrders(auth.token)
+      .then((orders) => active && setState({ loading: false, orders, error: null }))
+      .catch((error) => active && setState({ loading: false, orders: [], error }));
     return () => { active = false; };
   }, [auth.token, reload]);
 
-  // the status belongs to the order, so every row of that order changes together
   const changeStatus = async (orderId, status) => {
     setBusyOrder(orderId);
     setActionError(null);
@@ -60,7 +53,7 @@ export default function DeliveryListPage() {
       await updateOrderStatus(orderId, status, auth.token);
       setState((st) => ({
         ...st,
-        deliveries: st.deliveries.map((d) => (d.order_id === orderId ? { ...d, status } : d)),
+        orders: st.orders.map((o) => (o.order_id === orderId ? { ...o, status } : o)),
       }));
     } catch (err) {
       setActionError({ orderId, message: statusErrorMessage(err) });
@@ -84,20 +77,20 @@ export default function DeliveryListPage() {
     );
   }
 
-  const { deliveries, names } = state;
-  const countFor = (value) => (value === "all" ? deliveries.length : deliveries.filter((d) => d.status === value).length);
-  const shown = filter === "all" ? deliveries : deliveries.filter((d) => d.status === filter);
+  const { orders } = state;
+  const countFor = (value) => (value === "all" ? orders.length : orders.filter((o) => o.status === value).length);
+  const shown = filter === "all" ? orders : orders.filter((o) => o.status === filter);
   const filterLabel = FILTERS.find((f) => f.value === filter).label.toLowerCase();
-  const open = deliveries.filter((d) => d.status !== "delivered").length;
+  const open = orders.filter((o) => o.status !== "delivered").length;
 
   return (
     <section className="page">
       <div className="section-head">
         <h1 className="page-title">Deliveries</h1>
-        <span className="mono-xs" role="status">{open} to deliver · {deliveries.length} total</span>
+        <span className="mono-xs" role="status">{open} to deliver · {orders.length} total</span>
       </div>
 
-      {deliveries.length > 0 && (
+      {orders.length > 0 && (
         <div className="delivery-filters" role="group" aria-label="Filter by status">
           {FILTERS.map((f) => (
             <button key={f.value} type="button" aria-pressed={filter === f.value}
@@ -113,7 +106,7 @@ export default function DeliveryListPage() {
         <p className="delivery-error" role="alert">Order #{actionError.orderId}: {actionError.message}</p>
       )}
 
-      {deliveries.length === 0 ? (
+      {orders.length === 0 ? (
         <div className="card empty-state">
           <span className="mono-xs">Nothing to deliver</span>
           <h3>No orders to deliver yet.</h3>
@@ -130,27 +123,35 @@ export default function DeliveryListPage() {
           <table className="table">
             <thead>
               <tr>
-                <th>Delivery</th><th>Customer</th><th>Product</th><th>Qty</th>
+                <th>Order</th><th>Customer</th><th>Products</th>
                 <th>Total</th><th>Address</th><th>Status</th><th>Completed</th><th><span className="sr-only">Action</span></th>
               </tr>
             </thead>
             <tbody>
-              {shown.map((d) => (
-                <tr key={d.id}>
-                  <td className="mono-xs">#{d.id}<div>Order #{d.order_id}</div></td>
-                  <td className="mono-xs">#{d.customer_id}</td>
-                  <td>{names[d.product_id] ?? `Product #${d.product_id}`}<div className="mono-xs">ID {d.product_id}</div></td>
-                  <td>{d.quantity}</td>
-                  <td>{formatPrice(d.total_price)}</td>
-                  <td className="delivery-address">{d.delivery_address}</td>
-                  <td><span className={"tag" + (d.status === "delivered" ? " tag-accent" : "")}>{STATUS_LABEL[d.status] ?? d.status}</span></td>
-                  <td>{d.status === "delivered" ? "Yes" : "No"}</td>
+              {shown.map((o) => (
+                <tr key={o.order_id}>
+                  <td className="mono-xs">#{o.order_id}</td>
+                  <td><span>{o.customer_name}</span><div className="mono-xs">ID {o.customer_id}</div></td>
                   <td>
-                    {NEXT_STATUS[d.status] && (
+                    <ul className="delivery-items">
+                      {o.items.map((item) => (
+                        <li key={item.product_id}>
+                          <span>{item.product_name}</span> <span className="mono-xs">× {item.quantity}</span>
+                          <div className="mono-xs">ID {item.product_id}</div>
+                        </li>
+                      ))}
+                    </ul>
+                  </td>
+                  <td>{formatPrice(o.total_price)}</td>
+                  <td className="delivery-address">{o.address}</td>
+                  <td><span className={"tag" + (o.status === "delivered" ? " tag-accent" : "")}>{STATUS_LABEL[o.status] ?? o.status}</span></td>
+                  <td>{o.status === "delivered" ? "Yes" : "No"}</td>
+                  <td>
+                    {NEXT_STATUS[o.status] && (
                       <button type="button" className="btn btn-sm btn-ghost delivery-action"
-                        disabled={busyOrder === d.order_id}
-                        onClick={() => onAction(d.order_id, NEXT_STATUS[d.status])}>
-                        {busyOrder === d.order_id ? "Saving…" : ACTION_LABEL[NEXT_STATUS[d.status]]}
+                        disabled={busyOrder === o.order_id}
+                        onClick={() => onAction(o.order_id, NEXT_STATUS[o.status])}>
+                        {busyOrder === o.order_id ? "Saving…" : ACTION_LABEL[NEXT_STATUS[o.status]]}
                       </button>
                     )}
                   </td>

@@ -139,13 +139,39 @@ describe("Rating and comment are separate (SHOP-362)", () => {
     expect(screen.getByRole("button", { name: "Send comment" })).toBeTruthy();
   });
 
-  it("keeps the comment box closed until a rating is saved", async () => {
-    mockApi();
+  it("lets a customer write a comment before giving a rating", async () => {
+    const spy = mockApi({ patch: { status: 200, body: { id: 9, rating: null, comment: "Nice", comment_status: "pending" } } });
     renderReviews();
     await screen.findByRole("form", { name: "Write a comment" });
-    expect(screen.getByLabelText("Comment").disabled).toBe(true);
-    expect(screen.getByRole("button", { name: "Send comment" }).disabled).toBe(true);
-    expect(screen.getByText("Save your rating first, then you can write a comment.")).toBeTruthy();
+    expect(screen.getByLabelText("Comment").disabled).toBe(false);
+    fireEvent.change(screen.getByLabelText("Comment"), { target: { value: "Nice" } });
+    fireEvent.click(screen.getByRole("button", { name: "Send comment" }));
+
+    expect(await screen.findByText("Thanks! Your comment will appear after a product manager approves it.")).toBeTruthy();
+    expect(screen.getByRole("form", { name: "Rate this product" })).toBeTruthy(); // the rating can still be given
+    const [url] = spy.mock.calls.find(([, o]) => o?.method === "PATCH");
+    expect(String(url)).toBe("/api/products/3/my-review");
+  });
+
+  it("lets a customer who only commented earlier add a rating", async () => {
+    mockApi({
+      mine: { delivered: true, review: { id: 4, rating: null, comment: "Nice", comment_status: "pending" } },
+      post: { status: 201, body: { id: 4, rating: 5, comment_status: "pending" } },
+    });
+    renderReviews();
+    expect(await screen.findByText("Your comment is waiting for a product manager’s approval.")).toBeTruthy();
+    await rate(5);
+    expect(await screen.findByText("Thanks! Your rating counts now.")).toBeTruthy();
+    expect(screen.getByText("“Nice”")).toBeTruthy(); // the earlier comment is kept
+  });
+
+  it("shows the backend's refusal when commenting on a product that was not delivered", async () => {
+    mockApi({ patch: { status: 403, body: { detail: "You can only comment on products delivered to you" } } });
+    renderReviews();
+    await screen.findByRole("form", { name: "Write a comment" });
+    fireEvent.change(screen.getByLabelText("Comment"), { target: { value: "Nice" } });
+    fireEvent.click(screen.getByRole("button", { name: "Send comment" }));
+    expect(await screen.findByText("You can only comment on products that were delivered to you.")).toBeTruthy();
   });
 
   it("requires a star before saving the rating", async () => {

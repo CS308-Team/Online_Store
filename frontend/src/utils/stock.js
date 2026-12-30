@@ -10,11 +10,11 @@ export function stockLevel(quantity) {
 
 // SHOP-366: what customers see about stock (the teacher's demo products A, B, C):
 //   A: out of stock    → "Out of stock" (Add to cart is disabled on the product page)
-//   B: only a few left → the number, e.g. "Only 3 left" (the same "low" as the product manager's page)
-//   C: plenty in stock → just "In stock", no number
+//   B: only a few left → "Only 3 left" (the same "low" as the product manager's page)
+//   C: plenty in stock → the exact number, "In stock: 20" (requirement 3)
 export function stockLabel(quantity) {
   const level = stockLevel(quantity);
   if (level === "out") return { text: "Out of stock", className: "text-danger" };
   if (level === "low") return { text: `Only ${Number(quantity)} left`, className: "text-low" };
-  return { text: "In stock", className: "text-ok" };
+  return { text: `In stock: ${Number(quantity)}`, className: "text-ok" };
 }
