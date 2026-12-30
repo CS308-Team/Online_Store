@@ -13,7 +13,7 @@ from fastapi import BackgroundTasks, Depends, FastAPI, HTTPException, Query, Res
 from fastapi.security import HTTPAuthorizationCredentials, HTTPBearer
 from typing import Literal
 
-from invoice_mail import build_invoice_pdf, money, send_discount_email, send_invoice_email
+from invoice_mail import build_invoice_pdf, money, send_discount_email, send_invoice_email, send_refund_email
 
 load_dotenv()
 
@@ -639,6 +639,7 @@ def create_order(data: OrderRequest, current_user: dict = Depends(get_current_us
     return {"order_id": order_id, "total_price": total, "status": ORDER_PROCESSING, "email_sent": email_sent}
 # SHOP-84, SHOP-157 (story SHOP-90): a customer only ever sees their own orders, newest first.
 # Same field names as the invoice, so the order history page and the invoice page share one shape.
+# SHOP-310: every item also has its order_item_id (needed to request a refund) and its refund requests.
 @app.get("/orders")
 def list_my_orders(current_user: dict = Depends(get_current_user)):
     connection = get_connection()
@@ -654,8 +655,8 @@ def list_my_orders(current_user: dict = Depends(get_current_user)):
 
             # One query for the items of all orders, instead of one query per order
             cursor.execute(
-                "SELECT order_items.order_id, order_items.product_id, products.name AS product_name, "
-                "order_items.quantity, order_items.unit_price "
+                "SELECT order_items.order_id, order_items.id AS order_item_id, order_items.product_id, "
+                "products.name AS product_name, order_items.quantity, order_items.unit_price "
                 "FROM order_items "
                 "JOIN orders ON order_items.order_id = orders.id "
                 "JOIN products ON order_items.product_id = products.id "
@@ -663,11 +664,23 @@ def list_my_orders(current_user: dict = Depends(get_current_user)):
                 (current_user["id"],),
             )
             items = cursor.fetchall()
+
+            # An item can have several refund requests, e.g. one guitar now and another one later
+            cursor.execute(
+                "SELECT order_item_id, id AS refund_id, quantity, refund_amount, status, created_at, decided_at "
+                "FROM refund_requests WHERE user_id = %s ORDER BY id",
+                (current_user["id"],),
+            )
+            refunds = cursor.fetchall()
     finally:
         connection.close()
 
+    refunds_by_item = {}
+    for refund in refunds:
+        refunds_by_item.setdefault(refund.pop("order_item_id"), []).append(refund)
     items_by_order = {}
     for item in items:
+        item["refunds"] = refunds_by_item.get(item["order_item_id"], [])
         order_id = item.pop("order_id")
         items_by_order.setdefault(order_id, []).append(item)
     for order in orders:
@@ -1661,7 +1674,8 @@ def list_refunds(
         connection.close()
 
 @app.patch("/refunds/{refund_id:int}/approve")
-def approve_refund(refund_id: int, current_user: dict = Depends(require_role(SALES_MANAGER))):
+def approve_refund(refund_id: int, background_tasks: BackgroundTasks,
+                   current_user: dict = Depends(require_role(SALES_MANAGER))):
     connection = get_connection()
     try:
         connection.begin()
@@ -1691,12 +1705,39 @@ def approve_refund(refund_id: int, current_user: dict = Depends(require_role(SAL
             )
 
         connection.commit()
-        return {"refund_id": refund_id, "status": "approved"}
     except Exception:
         connection.rollback()
         raise
     finally:
         connection.close()
+    # SHOP-328: after the commit and after the response, so a failed e-mail cannot undo the refund
+    background_tasks.add_task(email_refund_approval, refund_id)
+    return {"refund_id": refund_id, "status": "approved"}
+
+
+def email_refund_approval(refund_id: int) -> None:
+    """SHOP-328 (story SHOP-310): requirement 16, tells the customer that the refund is approved and
+    how much is paid back. Runs in the background; a failure is only logged, the refund stays approved."""
+    try:
+        connection = get_connection()
+        try:
+            with connection.cursor() as cursor:
+                cursor.execute(
+                    "SELECT order_items.order_id, products.name AS product_name, refund_requests.quantity, "
+                    "refund_requests.refund_amount, users.name AS customer_name, users.email "
+                    "FROM refund_requests "
+                    "JOIN order_items ON order_items.id = refund_requests.order_item_id "
+                    "JOIN products ON products.id = order_items.product_id "
+                    "JOIN users ON users.id = refund_requests.user_id "
+                    "WHERE refund_requests.id = %s",
+                    (refund_id,),
+                )
+                refund = cursor.fetchone()
+        finally:
+            connection.close()
+        send_refund_email({"name": refund["customer_name"], "email": refund["email"]}, refund)
+    except Exception:
+        logger.exception("Refund e-mail for refund %s failed; the refund stays approved", refund_id)
 
 
 @app.patch("/refunds/{refund_id:int}/reject")
