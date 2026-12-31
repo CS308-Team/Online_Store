@@ -44,7 +44,7 @@ export default function CategoryPage() {
     return (
       <section className="page page-message">
         <span className="mono-xs">Not found</span>
-        <h2 className="form-title">There is no category called “{name}”</h2>
+        <h1 className="form-title">There is no category called “{name}”</h1>
         <Link to="/" className="link">Back to home</Link>
       </section>
     );
@@ -62,7 +62,7 @@ export default function CategoryPage() {
       {count === 0 ? (
         <div className="card empty-state">
           <span className="mono-xs">No products</span>
-          <h3>No products in this category yet.</h3>
+          <h2>No products in this category yet.</h2>
           <Link to="/" className="btn btn-ghost">Back to home</Link>
         </div>
       ) : (
@@ -70,6 +70,7 @@ export default function CategoryPage() {
           <div className="list-toolbar">
             <SortSelect value={sort} onChange={setSort} />
           </div>
+          <h2 className="visually-hidden">Products</h2>
           <div className={"product-grid" + (resorting ? " is-stale" : "")} aria-busy={resorting}>
             {result.products.map((p) => <ProductCard key={p.id} product={p} />)}
           </div>

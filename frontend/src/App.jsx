@@ -41,8 +41,10 @@ const SALES_LINKS = [
 export default function App() {
   return (
     <>
+      {/* SHOP-348: keyboard users can jump past the header */}
+      <a href="#main" className="skip-link">Skip to content</a>
       <Header />
-      <main>
+      <main id="main" tabIndex={-1}>
         <Routes>
           <Route path="/" element={<HomePage />} />
           <Route path="/search" element={<SearchPage />} />

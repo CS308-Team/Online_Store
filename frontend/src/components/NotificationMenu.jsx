@@ -3,6 +3,7 @@ import { useNavigate } from "react-router-dom";
 import { listNotifications, markNotificationRead } from "../api/notifications";
 import { useUnreadCount } from "../notifications/useUnreadCount";
 import { isMissingEndpoint } from "../utils/apiErrors";
+import HeaderCount from "./HeaderCount";
 
 const dateFormatter = new Intl.DateTimeFormat("en-GB", {
   day: "numeric", month: "short", hour: "2-digit", minute: "2-digit",
@@ -83,9 +84,8 @@ export default function NotificationMenu({ token }) {
     <div className="notify" ref={rootRef}>
       <button type="button" ref={buttonRef} className="mono header-menu-link header-cart notify-button"
               aria-expanded={open} aria-controls="notify-panel" aria-haspopup="true"
-              aria-label={count ? `Notifications, ${count} unread` : "Notifications"}
               onClick={() => setOpen((o) => !o)}>
-        Notifications{count > 0 && <span className="header-cart-count">{count}</span>}
+        Notifications<HeaderCount count={count} one="unread" many="unread" />
       </button>
 
       {open && (

@@ -30,7 +30,7 @@ export default function WishlistPage() {
       {items.length === 0 ? (
         <div className="card empty-state">
           <span className="mono-xs">Nothing saved yet</span>
-          <h3>Your wish list is empty.</h3>
+          <h2>Your wish list is empty.</h2>
           <p className="muted">Tap the heart on a product to save it here. If its price drops, we'll let you know.</p>
           <Link to="/" className="btn btn-ghost">Browse products</Link>
         </div>
@@ -81,7 +81,7 @@ function WishlistItem({ product }) {
       </div>
       <div className="wishlist-item-actions">
         <button type="button" className="btn btn-sm" onClick={addToCart} disabled={!canAdd}
-          aria-label={`Add ${product.name} to cart`}>
+          aria-label={`${stock > 0 && !canAdd ? "All in your cart" : "Add to cart"}, ${product.name}`}>
           {stock > 0 && !canAdd ? "All in your cart" : "Add to cart"}
         </button>
         <button type="button" className="btn btn-sm btn-ghost" onClick={remove} disabled={removing}
