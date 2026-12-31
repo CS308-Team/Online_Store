@@ -4,9 +4,11 @@ import { cancelOrder, getMyOrders } from "../api/orders";
 import { useAuth } from "../auth/useAuth";
 import ConfirmDialog from "../components/ConfirmDialog";
 import OrderStatusBadge from "../components/OrderStatusBadge";
+import RefundStatus from "../components/RefundStatus";
 import VinylLoader from "../components/VinylLoader";
 import { formatPrice } from "../utils/format";
 import { normalizeStatus, statusInfo } from "../utils/orderStatus";
+import { refundedTotal } from "../utils/refunds";
 
 // SHOP-287: an order can only be cancelled while it is still processing.
 const cancelErrorMessage = (error) => {
@@ -129,6 +131,7 @@ function OrderCard({ order, busy, error, onRequestCancel }) {
   // SHOP-287: only a processing order can still be cancelled
   const canCancel = normalizeStatus(order.status) === "processing";
   const date = formatDate(order.created_at);
+  const refunded = refundedTotal(order); // SHOP-327
   return (
     <li className="card order-card">
       <header className="order-card-head">
@@ -166,6 +169,7 @@ function OrderCard({ order, busy, error, onRequestCancel }) {
                   Write a review
                 </Link>
               )}
+              <RefundStatus item={item} />
             </li>
           ))}
         </ul>
@@ -174,6 +178,7 @@ function OrderCard({ order, busy, error, onRequestCancel }) {
       <footer className="order-card-foot">
         <span className="order-total">
           <span className="mono-xs">Total</span> {formatPrice(order.total_price)}
+          {refunded > 0 && <span className="order-refunded"><span className="mono-xs">Refunded</span> {formatPrice(refunded)}</span>}
         </span>
         <div className="order-card-actions">
           {canCancel && (

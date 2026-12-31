@@ -87,6 +87,28 @@ Pages that call an endpoint the backend does not have yet show "… is not avail
 | Home shelf | `GET /products?sort=newest&limit=8` | until this sort exists (400) the frontend loads all products and picks the 8 highest ids | SHOP-244 |
 | Home hero | links to `/category/Vinyl` and `/category/Turntables` | needs the five store categories in the seed | SHOP-243 |
 
+## Sprint 5 — refunds in the order history, role checks (Egemen)
+
+| Task | What | Files |
+|---|---|---|
+| SHOP-340 | Every admin page opens only for its own role; a test fails if a new admin page is added without a guard | `__tests__/AdminRouteGuard.test.jsx` |
+| SHOP-350 | Unit tests for the refund approval page | `__tests__/RefundApproval.test.jsx` |
+| SHOP-327 | Refund status and refunded amount in the order history | `components/RefundStatus.jsx`, `utils/refunds.js`, `pages/OrderHistoryPage.jsx` |
+
+### What the order history expects for refunds (SHOP-327)
+
+`GET /orders` should add, for each item, its id and its refund requests (the columns of `refund_requests`):
+
+```json
+{ "order_item_id": 70, "product_id": 2, "product_name": "Blue Train LP", "quantity": 3, "unit_price": "720.00",
+  "refunds": [
+    { "id": 4, "quantity": 1, "refund_amount": "720.00", "status": "approved",
+      "created_at": "2026-12-05T09:00:00", "decided_at": "2026-12-06T15:00:00" }
+  ] }
+```
+
+`status` is `requested`, `approved` or `rejected`. Until `refunds` is sent, the order history looks as it does today.
+
 ## Notes for the backend
 
 - **Search:** sends `GET /products?search=...` (backend SHOP-147). Results are also filtered on the client by name and description. This does no harm once the backend supports the parameter and can then be removed from `api/products.js`.

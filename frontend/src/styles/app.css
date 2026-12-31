@@ -253,6 +253,14 @@ a.cart-line-name:hover { text-decoration: underline; text-underline-offset: 4px;
 .order-cancel-error { margin: var(--space-2) 0 0; text-align: right; }
 .order-total { font-weight: 500; font-variant-numeric: tabular-nums; }
 .order-total .mono-xs { margin-right: var(--space-2); }
+/* SHOP-327: refunds in the order history */
+.order-items > li { flex-wrap: wrap; }
+.refund-status { flex-basis: 100%; list-style: none; margin: var(--space-1) 0 0; padding: 0; display: grid; gap: var(--space-1); }
+.order-items .refund-status li { display: flex; flex-wrap: wrap; align-items: center; gap: var(--space-2); padding: 0; border-bottom: 0; font-size: var(--text-sm); }
+.refund-tag { background: var(--paper-2); color: var(--ink); }
+.refund-ok .refund-tag { background: var(--petrol); color: #fff; }
+.refund-rejected .refund-tag { background: var(--line); color: var(--ink-soft); }
+.order-refunded { display: block; color: var(--petrol); font-size: var(--text-sm); }
 @media (max-width: 560px) {
   .order-card { padding: var(--space-4); }
   .order-steps .mono-xs { font-size: 10px; }
