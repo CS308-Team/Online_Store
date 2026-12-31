@@ -75,7 +75,7 @@ export default function LoginPage() {
     <section className="page">
       <form className="form-card" onSubmit={submit} noValidate>
         <span className="mono-xs">Welcome back</span>
-        <h2 className="form-title">Log in</h2>
+        <h1 className="form-title">Log in</h1>
 
         {isCheckoutPath(returnPath) && !registeredEmail && !formError && (
           <p className="form-notice" role="status">Log in to continue to checkout. Your cart will be kept.</p>

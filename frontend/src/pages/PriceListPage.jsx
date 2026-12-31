@@ -98,7 +98,7 @@ export default function PriceListPage() {
       {products.length === 0 ? (
         <div className="card empty-state">
           <span className="mono-xs">No products</span>
-          <h3>There are no products in the store yet.</h3>
+          <h2>There are no products in the store yet.</h2>
         </div>
       ) : (
         <>
@@ -122,7 +122,7 @@ export default function PriceListPage() {
           {shown.length === 0 ? (
             <div className="card empty-state">
               <span className="mono-xs">No match</span>
-              <h3>No product fits this filter.</h3>
+              <h2>No product fits this filter.</h2>
               <button type="button" className="btn btn-sm btn-ghost" onClick={() => { changeQuery(""); changeFilter("all"); }}>
                 Show all products
               </button>

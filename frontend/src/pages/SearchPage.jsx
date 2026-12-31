@@ -41,7 +41,7 @@ export default function SearchPage() {
     return (
       <section className="page page-message">
         <span className="mono-xs">Search</span>
-        <h2 className="form-title">What are you looking for?</h2>
+        <h1 className="form-title">What are you looking for?</h1>
         <p>Type an album, artist or product name in the box above.</p>
       </section>
     );
@@ -63,14 +63,14 @@ export default function SearchPage() {
   return (
     <section className="page">
       <div className="section-head">
-        <h2>Results for “{query}”</h2>
+        <h1 className="results-title">Results for “{query}”</h1>
         <span className="mono-xs" role="status">{count} {count === 1 ? "product" : "products"}</span>
       </div>
 
       {count === 0 ? (
         <div className="card empty-state">
           <span className="mono-xs">No results</span>
-          <h3>We couldn’t find any products matching “{query}”.</h3>
+          <h2>We couldn’t find any products matching “{query}”.</h2>
           <ul className="muted empty-tips">
             <li>Check the spelling or try a shorter word.</li>
             <li>Search by album name instead of artist, or by brand instead of product.</li>
@@ -82,6 +82,7 @@ export default function SearchPage() {
           <div className="list-toolbar">
             <SortSelect value={sort} onChange={setSort} />
           </div>
+          <h2 className="visually-hidden">Products</h2>
           <div className={"product-grid" + (resorting ? " is-stale" : "")} aria-busy={resorting}>
             {result.products.map((p) => <ProductCard key={p.id} product={p} />)}
           </div>

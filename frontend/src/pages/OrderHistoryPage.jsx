@@ -95,7 +95,7 @@ export default function OrderHistoryPage() {
       {orders.length === 0 ? (
         <div className="card empty-state">
           <span className="mono-xs">No orders yet</span>
-          <h3>You haven’t ordered anything yet.</h3>
+          <h2>You haven’t ordered anything yet.</h2>
           <p className="muted">When you place an order, you can follow its delivery here.</p>
           <Link to="/" className="btn btn-ghost">Browse products</Link>
         </div>

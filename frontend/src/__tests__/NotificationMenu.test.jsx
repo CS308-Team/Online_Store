@@ -52,8 +52,8 @@ describe("Notification badge (SHOP-277)", () => {
   it("shows the unread count from the backend, asked with the token", async () => {
     const fetchMock = mockApi({ unread: 3 });
     renderMenu();
-    await waitFor(() => expect(bell().getAttribute("aria-label")).toBe("Notifications, 3 unread"));
-    expect(bell().textContent).toBe("Notifications3");
+    expect(await screen.findByRole("button", { name: "Notifications, 3 unread" })).toBeTruthy();
+    expect(bell().querySelector(".header-cart-count").textContent).toBe("3");
     const [, options] = callsTo(fetchMock, "GET", "/notifications/unread/count")[0];
     expect(options.headers.Authorization).toBe("Bearer cust0");
   });
@@ -110,7 +110,7 @@ describe("Notification list (SHOP-277)", () => {
   it("marks one as read and lowers the badge", async () => {
     const fetchMock = mockApi();
     renderMenu();
-    await waitFor(() => expect(bell().textContent).toBe("Notifications1"));
+    await screen.findByRole("button", { name: "Notifications, 1 unread" });
     fireEvent.click(bell());
     fireEvent.click(await screen.findByRole("button", { name: /^Mark as read: Blue Train LP/ }));
     await waitFor(() => expect(callsTo(fetchMock, "PATCH", "/notifications/12/read")).toHaveLength(1));
@@ -182,11 +182,11 @@ describe("Notification list (SHOP-277)", () => {
       return json(404, { detail: "Not Found" });
     });
     renderMenu();
-    await waitFor(() => expect(bell().textContent).toBe("Notifications1"));
+    await screen.findByRole("button", { name: "Notifications, 1 unread" });
     fireEvent.click(bell());
     fireEvent.click(await screen.findByRole("button", { name: /^Mark as read: Blue Train LP/ }));
     unread = 1;
     await waitFor(() => expect(callsTo(fetchMock, "GET", "/notifications/unread/count").length).toBeGreaterThan(1));
-    await waitFor(() => expect(bell().textContent).toBe("Notifications1"));
+    await screen.findByRole("button", { name: "Notifications, 1 unread" });
   });
 });

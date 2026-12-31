@@ -73,7 +73,7 @@ export default function RegisterPage() {
     <section className="page">
       <form className="form-card form-card-wide" onSubmit={submit} noValidate>
         <span className="mono-xs">New account</span>
-        <h2 className="form-title">Sign up</h2>
+        <h1 className="form-title">Sign up</h1>
 
         {formError && <p className="form-alert" role="alert">{formError}</p>}
 

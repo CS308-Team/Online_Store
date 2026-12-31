@@ -312,7 +312,7 @@ a.cart-line-name:hover { text-decoration: underline; text-underline-offset: 4px;
 
 /* ---- Ratings on cards and "Write a review" in order history (SHOP-185, SHOP-187) ---- */
 .product-card .star-rating, .product-card-norating { margin-top: var(--space-1); }
-.product-card-norating { color: var(--line); }
+.product-card-norating { color: var(--ink-soft); }
 .order-item-review { margin-left: var(--space-3); flex-shrink: 0; }
 @media (max-width: 560px) {
   .order-items li { flex-wrap: wrap; }
@@ -377,7 +377,7 @@ a.cart-line-name:hover { text-decoration: underline; text-underline-offset: 4px;
 .filter-chip { background: transparent; border: 1px solid var(--line); padding: 8px 14px; cursor: pointer; color: var(--ink-soft); }
 .filter-chip:hover { color: var(--ink); background: var(--paper-2); }
 .filter-chip.active { background: var(--ink); border-color: var(--ink); color: var(--paper); }
-.filter-count { opacity: .7; margin-left: 4px; }
+.filter-count { margin-left: 4px; }
 
 /* ---- Product stock table ---- */
 .stock-cell { display: flex; flex-direction: column; gap: var(--space-1); }
@@ -520,3 +520,11 @@ a.cart-line-name:hover { text-decoration: underline; text-underline-offset: 4px;
   .wishlist-item-art { width: 72px; }
   .wishlist-item-actions { grid-column: 1 / -1; flex-direction: row; flex-wrap: wrap; justify-content: flex-start; align-items: center; }
 }
+
+/* SHOP-348: headings in order (h1 > h2 > h3) without changing how they look */
+.results-title { font-size: var(--text-xl); }
+.empty-state h2 { font-size: var(--text-lg); letter-spacing: -0.02em; }
+.skip-link { position: absolute; left: var(--space-4); top: -100px; z-index: 100; padding: var(--space-3) var(--space-4);
+  background: var(--ink); color: var(--paper); font-family: var(--font-mono); font-size: var(--text-sm); text-decoration: none; }
+.skip-link:focus { top: var(--space-3); }
+main:focus { outline: none; }

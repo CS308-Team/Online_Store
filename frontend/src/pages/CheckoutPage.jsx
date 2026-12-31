@@ -73,7 +73,7 @@ export default function CheckoutPage() {
         <div className="section-head"><h1 className="page-title">Checkout</h1></div>
         <div className="card empty-state">
           <span className="mono-xs">Cart is empty</span>
-          <h3>There’s nothing to pay for yet.</h3>
+          <h2>There’s nothing to pay for yet.</h2>
           <Link to="/" className="btn btn-ghost">Browse products</Link>
         </div>
       </section>

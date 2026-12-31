@@ -148,10 +148,10 @@ describe("Wish list page (SHOP-274)", () => {
   it("adds a product to the cart, but not one that is out of stock", async () => {
     mockServer([blue, rumours]);
     renderWith(<WishlistPage />, { path: "/wishlist" });
-    fireEvent.click(await screen.findByRole("button", { name: "Add Kind of Blue to cart" }));
+    fireEvent.click(await screen.findByRole("button", { name: "Add to cart, Kind of Blue" }));
     expect(screen.getByTestId("cart-count").textContent).toBe("1");
     expect(screen.getByText("Added to your cart.")).toBeTruthy();
-    expect(screen.getByRole("button", { name: "Add Rumours to cart" }).disabled).toBe(true);
+    expect(screen.getByRole("button", { name: "Add to cart, Rumours" }).disabled).toBe(true);
   });
 
   it("removes a product from the list", async () => {
