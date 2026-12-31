@@ -139,7 +139,7 @@ html { scroll-padding-top: 96px; }
 .stock-alert .btn { margin-top: var(--space-2); }
 
 /* ---- Delivery list ---- */
-.table-scroll { overflow-x: auto; }
+.table-scroll { overflow-x: auto; position: relative; } /* SHOP-347: keeps hidden labels inside, so the page does not get wider */
 .delivery-address { max-width: 240px; }
 
 /* ---- Invoice ---- */
@@ -353,7 +353,7 @@ a.cart-line-name:hover { text-decoration: underline; text-underline-offset: 4px;
 .manager-content .page { margin: 0; max-width: none; }
 
 @media (max-width: 860px) {
-  .manager { grid-template-columns: minmax(0, 1fr); }
+  .manager { grid-template-columns: minmax(0, 1fr); grid-template-rows: auto 1fr; } /* SHOP-347: the menu row keeps its height on short pages */
   .manager-content .section-head { flex-wrap: wrap; }
   .manager-sidebar { flex-direction: row; overflow-x: auto; padding: var(--space-3) var(--page-pad); border-right: 0; border-bottom: 1px solid var(--line); }
   .manager-sidebar-title { display: none; }
@@ -528,3 +528,6 @@ a.cart-line-name:hover { text-decoration: underline; text-underline-offset: 4px;
   background: var(--ink); color: var(--paper); font-family: var(--font-mono); font-size: var(--text-sm); text-decoration: none; }
 .skip-link:focus { top: var(--space-3); }
 main:focus { outline: none; }
+/* SHOP-347: long values (e-mail, address) wrap instead of pushing the page wider on phones */
+.spec-row dd { min-width: 0; overflow-wrap: anywhere; }
+.nowrap { white-space: nowrap; }

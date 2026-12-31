@@ -140,12 +140,12 @@ export default function PriceListPage() {
                       <td>{p.name}{p.model && <div className="mono-xs">{p.model}</div>}</td>
                       <td className="muted">{p.category}</td>
                       <td>
-                        {p.price == null ? <span className="tag tag-warning">No price yet</span>
+                        {p.price == null ? <span className="tag tag-warning nowrap">No price yet</span>
                           : isDiscounted(p) ? (
                             <span className="mono-xs">
                               {formatRate(p.discount_rate)}% off · was <s>{formatPrice(p.original_price)}</s>
                             </span>
-                          ) : <span className="mono-xs">On sale</span>}
+                          ) : <span className="mono-xs nowrap">On sale</span>}
                       </td>
                       <td><PriceCell product={p} onSave={savePrice} /></td>
                     </tr>
