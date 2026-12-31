@@ -13,7 +13,7 @@ from fastapi import BackgroundTasks, Depends, FastAPI, HTTPException, Query, Res
 from fastapi.security import HTTPAuthorizationCredentials, HTTPBearer
 from typing import Literal
 
-from invoice_mail import build_invoice_pdf, money, send_discount_email, send_invoice_email
+from invoice_mail import build_invoice_pdf, money, send_discount_email, send_invoice_email, send_refund_email
 
 load_dotenv()
 
@@ -257,6 +257,8 @@ def require_role(*allowed_roles: str):
         return current_user
     return checker
 
+# SHOP-341: who may use which endpoint is listed in backend/API_ROLES.md; add new endpoints there too
+
 
 @app.get("/")
 def home():
@@ -453,7 +455,7 @@ def me(current_user: dict = Depends(get_current_user)):
 
 # SHOP-91: müşteri kendi profilini görür (şifre asla dönmez)
 @app.get("/profile")
-def get_profile(current_user: dict = Depends(get_current_user)):
+def get_profile(current_user: dict = Depends(require_role(CUSTOMER))):
     connection = get_connection()
     try:
         with connection.cursor() as cursor:
@@ -474,7 +476,7 @@ def product_manager_check(current_user: dict = Depends(require_role(PRODUCT_MANA
 
 # SHOP-83: sepeti listele
 @app.get("/cart")
-def get_cart(current_user: dict = Depends(get_current_user)):
+def get_cart(current_user: dict = Depends(require_role(CUSTOMER))):
     connection = get_connection()
     try:
         with connection.cursor() as cursor:
@@ -484,7 +486,7 @@ def get_cart(current_user: dict = Depends(get_current_user)):
 
 # SHOP-83: sepete ekle (varsa miktarı artırır)
 @app.post("/cart/items", status_code=201)
-def add_to_cart(data: CartItemRequest, current_user: dict = Depends(get_current_user)):
+def add_to_cart(data: CartItemRequest, current_user: dict = Depends(require_role(CUSTOMER))):
     connection = get_connection()
     try:
         with connection.cursor() as cursor:
@@ -501,7 +503,7 @@ def add_to_cart(data: CartItemRequest, current_user: dict = Depends(get_current_
 # SHOP-83: miktarı değiştir
 @app.patch("/cart/items/{product_id:int}")
 def change_quantity(product_id: int, data: CartQuantityRequest,
-                    current_user: dict = Depends(get_current_user)):
+                    current_user: dict = Depends(require_role(CUSTOMER))):
     connection = get_connection()
     try:
         with connection.cursor() as cursor:
@@ -518,7 +520,7 @@ def change_quantity(product_id: int, data: CartQuantityRequest,
 
 # SHOP-83: sepetten çıkar
 @app.delete("/cart/items/{product_id:int}")
-def remove_from_cart(product_id: int, current_user: dict = Depends(get_current_user)):
+def remove_from_cart(product_id: int, current_user: dict = Depends(require_role(CUSTOMER))):
     connection = get_connection()
     try:
         with connection.cursor() as cursor:
@@ -532,7 +534,7 @@ def remove_from_cart(product_id: int, current_user: dict = Depends(get_current_u
         connection.close()
 # SHOP-83: girişten sonra misafir sepetini kullanıcının sepetine kat
 @app.post("/cart/merge")
-def merge_cart(data: CartMergeRequest, current_user: dict = Depends(get_current_user)):
+def merge_cart(data: CartMergeRequest, current_user: dict = Depends(require_role(CUSTOMER))):
     # Misafir listesinde aynı ürün iki kez varsa önce topla
     guest_totals = {}
     for item in data.items:
@@ -562,7 +564,7 @@ def merge_cart(data: CartMergeRequest, current_user: dict = Depends(get_current_
 
 # SHOP-84: only logged-in customers can pay
 @app.post("/payment")
-def pay(data: PaymentRequest, current_user: dict = Depends(get_current_user)):
+def pay(data: PaymentRequest, current_user: dict = Depends(require_role(CUSTOMER))):
     if is_card_expired(data.expiry_month, data.expiry_year):
         raise HTTPException(status_code=400, detail="Card has expired")
     if not mock_bank_approves(data.card_number):
@@ -571,7 +573,7 @@ def pay(data: PaymentRequest, current_user: dict = Depends(get_current_user)):
     return {"status": "approved", "card_last4" : card_last4 }
 
 @app.post("/orders", status_code=201)
-def create_order(data: OrderRequest, current_user: dict = Depends(get_current_user)):
+def create_order(data: OrderRequest, current_user: dict = Depends(require_role(CUSTOMER))):
     if is_card_expired(data.payment.expiry_month, data.payment.expiry_year):
         raise HTTPException(status_code=400, detail="Card has expired")
     if not mock_bank_approves(data.payment.card_number):
@@ -639,8 +641,9 @@ def create_order(data: OrderRequest, current_user: dict = Depends(get_current_us
     return {"order_id": order_id, "total_price": total, "status": ORDER_PROCESSING, "email_sent": email_sent}
 # SHOP-84, SHOP-157 (story SHOP-90): a customer only ever sees their own orders, newest first.
 # Same field names as the invoice, so the order history page and the invoice page share one shape.
+# SHOP-310: every item also has its order_item_id (needed to request a refund) and its refund requests.
 @app.get("/orders")
-def list_my_orders(current_user: dict = Depends(get_current_user)):
+def list_my_orders(current_user: dict = Depends(require_role(CUSTOMER))):
     connection = get_connection()
     try:
         with connection.cursor() as cursor:
@@ -654,8 +657,8 @@ def list_my_orders(current_user: dict = Depends(get_current_user)):
 
             # One query for the items of all orders, instead of one query per order
             cursor.execute(
-                "SELECT order_items.order_id, order_items.product_id, products.name AS product_name, "
-                "order_items.quantity, order_items.unit_price "
+                "SELECT order_items.order_id, order_items.id AS order_item_id, order_items.product_id, "
+                "products.name AS product_name, order_items.quantity, order_items.unit_price "
                 "FROM order_items "
                 "JOIN orders ON order_items.order_id = orders.id "
                 "JOIN products ON order_items.product_id = products.id "
@@ -663,11 +666,23 @@ def list_my_orders(current_user: dict = Depends(get_current_user)):
                 (current_user["id"],),
             )
             items = cursor.fetchall()
+
+            # An item can have several refund requests, e.g. one guitar now and another one later
+            cursor.execute(
+                "SELECT order_item_id, id AS refund_id, quantity, refund_amount, status, created_at, decided_at "
+                "FROM refund_requests WHERE user_id = %s ORDER BY id",
+                (current_user["id"],),
+            )
+            refunds = cursor.fetchall()
     finally:
         connection.close()
 
+    refunds_by_item = {}
+    for refund in refunds:
+        refunds_by_item.setdefault(refund.pop("order_item_id"), []).append(refund)
     items_by_order = {}
     for item in items:
+        item["refunds"] = refunds_by_item.get(item["order_item_id"], [])
         order_id = item.pop("order_id")
         items_by_order.setdefault(order_id, []).append(item)
     for order in orders:
@@ -699,7 +714,7 @@ def change_status(order_id : int,  status_data : OrderStatusUpdate, current_user
     return {"old_status": order_stat["status"], "new_status": status_data.status}
 
 @app.patch("/orders/{order_id:int}/cancel")
-def cancel_order(order_id: int, current_user: dict = Depends(get_current_user)):
+def cancel_order(order_id: int, current_user: dict = Depends(require_role(CUSTOMER))):
     connection = get_connection()
     cursor = connection.cursor()
     try:
@@ -804,13 +819,13 @@ def find_invoice(order_id: int, current_user: dict) -> dict:
 
 # SHOP-150, SHOP-151 (story SHOP-88), SHOP-226 (story SHOP-159): invoice of one order.
 @app.get("/orders/{order_id:int}/invoice")
-def get_invoice(order_id: int, current_user: dict = Depends(get_current_user)):
+def get_invoice(order_id: int, current_user: dict = Depends(require_role(CUSTOMER, SALES_MANAGER, PRODUCT_MANAGER))):
     return find_invoice(order_id, current_user)
 
 
 # SHOP-226 (story SHOP-159): the same invoice as a PDF download, same access rule as above.
 @app.get("/orders/{order_id:int}/invoice/pdf")
-def download_invoice_pdf(order_id: int, current_user: dict = Depends(get_current_user)):
+def download_invoice_pdf(order_id: int, current_user: dict = Depends(require_role(CUSTOMER, SALES_MANAGER, PRODUCT_MANAGER))):
     invoice = find_invoice(order_id, current_user)
     return Response(
         content=build_invoice_pdf(invoice),
@@ -1309,7 +1324,7 @@ def email_discount_notifications(notification_ids: list[int]) -> None:
 
 # SHOP-278: the logged-in user's own notifications, newest first (header list, SHOP-277)
 @app.get("/notifications")
-def list_notifications(current_user: dict = Depends(get_current_user)):
+def list_notifications(current_user: dict = Depends(require_role(CUSTOMER))):
     connection = get_connection()
     try:
         with connection.cursor() as cursor:
@@ -1325,7 +1340,7 @@ def list_notifications(current_user: dict = Depends(get_current_user)):
 
 # SHOP-278: number on the header badge
 @app.get("/notifications/unread/count")
-def count_unread_notifications(current_user: dict = Depends(get_current_user)):
+def count_unread_notifications(current_user: dict = Depends(require_role(CUSTOMER))):
     connection = get_connection()
     try:
         with connection.cursor() as cursor:
@@ -1338,7 +1353,7 @@ def count_unread_notifications(current_user: dict = Depends(get_current_user)):
 
 # SHOP-278: mark one notification as read. Someone else's notification answers 404, as if it did not exist.
 @app.patch("/notifications/{notification_id:int}/read")
-def mark_notification_read(notification_id: int, current_user: dict = Depends(get_current_user)):
+def mark_notification_read(notification_id: int, current_user: dict = Depends(require_role(CUSTOMER))):
     connection = get_connection()
     try:
         with connection.cursor() as cursor:
@@ -1518,7 +1533,7 @@ def delete_category(category_id: int, current_user: dict = Depends(require_role(
     return Response(status_code=204)
 
 @app.post("/orders/{order_id}/refunds", status_code= 201)
-def refund_orders( order_id: int, body: RefundRequestCreate, current_user=Depends(get_current_user)):
+def refund_orders( order_id: int, body: RefundRequestCreate, current_user=Depends(require_role(CUSTOMER))):
         connection = get_connection()
         try:
             connection.begin()
@@ -1527,7 +1542,7 @@ def refund_orders( order_id: int, body: RefundRequestCreate, current_user=Depend
                 # so the "already requested" count below can never be read too early
                 cursor.execute(
                     "SELECT order_items.id, order_items.quantity, order_items.unit_price, " \
-                    "orders.status, orders.created_at " \
+                    "orders.status, orders.created_at, NOW() AS db_now " \
                     "FROM order_items " \
                     "JOIN orders ON orders.id = order_items.order_id " \
                     "WHERE order_items.id = %s AND orders.id = %s AND orders.user_id = %s " \
@@ -1542,7 +1557,8 @@ def refund_orders( order_id: int, body: RefundRequestCreate, current_user=Depend
                 if item["status"] != ORDER_DELIVERED:
                     raise HTTPException(status_code=400, detail="Only delivered products can be refunded")
 
-                if datetime.now() - item["created_at"] > timedelta(days=30):
+                # The clock of the database on both sides: Python can be in another time zone
+                if item["db_now"] - item["created_at"] > timedelta(days=30):
                     raise HTTPException(status_code=400, detail="Refund window of 30 days has passed")
 
                 cursor.execute(
@@ -1667,7 +1683,8 @@ def list_refunds(
         connection.close()
 
 @app.patch("/refunds/{refund_id:int}/approve")
-def approve_refund(refund_id: int, current_user: dict = Depends(require_role(SALES_MANAGER))):
+def approve_refund(refund_id: int, background_tasks: BackgroundTasks,
+                   current_user: dict = Depends(require_role(SALES_MANAGER))):
     connection = get_connection()
     try:
         connection.begin()
@@ -1697,12 +1714,39 @@ def approve_refund(refund_id: int, current_user: dict = Depends(require_role(SAL
             )
 
         connection.commit()
-        return {"refund_id": refund_id, "status": "approved"}
     except Exception:
         connection.rollback()
         raise
     finally:
         connection.close()
+    # SHOP-328: after the commit and after the response, so a failed e-mail cannot undo the refund
+    background_tasks.add_task(email_refund_approval, refund_id)
+    return {"refund_id": refund_id, "status": "approved"}
+
+
+def email_refund_approval(refund_id: int) -> None:
+    """SHOP-328 (story SHOP-310): requirement 16, tells the customer that the refund is approved and
+    how much is paid back. Runs in the background; a failure is only logged, the refund stays approved."""
+    try:
+        connection = get_connection()
+        try:
+            with connection.cursor() as cursor:
+                cursor.execute(
+                    "SELECT order_items.order_id, products.name AS product_name, refund_requests.quantity, "
+                    "refund_requests.refund_amount, users.name AS customer_name, users.email "
+                    "FROM refund_requests "
+                    "JOIN order_items ON order_items.id = refund_requests.order_item_id "
+                    "JOIN products ON products.id = order_items.product_id "
+                    "JOIN users ON users.id = refund_requests.user_id "
+                    "WHERE refund_requests.id = %s",
+                    (refund_id,),
+                )
+                refund = cursor.fetchone()
+        finally:
+            connection.close()
+        send_refund_email({"name": refund["customer_name"], "email": refund["email"]}, refund)
+    except Exception:
+        logger.exception("Refund e-mail for refund %s failed; the refund stays approved", refund_id)
 
 
 @app.patch("/refunds/{refund_id:int}/reject")

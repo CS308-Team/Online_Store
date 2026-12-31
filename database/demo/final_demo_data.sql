@@ -287,6 +287,13 @@ VALUES
     (58, 'Tambourine', 'TB-8', 'SN-IN-0012', 'Wooden tambourine with steel jingles', 0, 14.99, 'No warranty', 'Maestro Music', 19, 5, 6.00, TRUE);
 
 -- ----------------------------------------------------------------------
+-- SHOP-349: three products are already on discount, so the shop shows old and new prices from the start.
+-- None of them is a scenario product (A-F) or in a wish list. The orders above and below keep the price paid.
+UPDATE products SET original_price = 44.99, discount_rate = 25, price = 33.74 WHERE id = 39;   -- The Wall
+UPDATE products SET original_price = 19.99, discount_rate = 15, price = 16.99 WHERE id = 43;   -- Record Cleaning Kit
+UPDATE products SET original_price = 99.99, discount_rate = 10, price = 89.99 WHERE id = 53;   -- Classical Guitar
+
+-- ----------------------------------------------------------------------
 -- Orders
 --   101 Demo Customer  Product B  delivered, 45 days ago
 --   102 Demo Customer  Product C  delivered, 10 days ago
