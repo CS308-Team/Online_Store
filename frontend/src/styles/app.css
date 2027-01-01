@@ -541,6 +541,8 @@ a.cart-line-name:hover { text-decoration: underline; text-underline-offset: 4px;
 .chat-image { display: block; max-width: 220px; max-height: 220px; border-radius: var(--radius); }
 .chat-video { display: block; max-width: 240px; border-radius: var(--radius); }
 .chat-pdf { display: inline-flex; gap: var(--space-2); align-items: center; text-decoration: underline; }
+.chat-attachment { display: flex; flex-direction: column; align-items: flex-start; gap: var(--space-1); }
+.chat-download { text-decoration: underline; color: inherit; }
 .chat-composer { display: flex; flex-direction: column; gap: var(--space-2); }
 .chat-input { width: 100%; resize: vertical; }
 .chat-composer-actions { display: flex; justify-content: flex-end; gap: var(--space-2); }

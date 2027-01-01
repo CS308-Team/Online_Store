@@ -205,6 +205,10 @@ describe("Files in the chat (SHOP-329, SHOP-330)", () => {
     expect(options.body.get("file").name).toBe("invoice.pdf");
     expect(options.headers["X-Guest-Session"]).toBe("g");
     expect(options.headers["Content-Type"]).toBeUndefined();
+    // final demo step 3.4: the file can be saved under its own name
+    const download = screen.getByRole("link", { name: "Download invoice.pdf" });
+    expect(download.getAttribute("download")).toBe("invoice.pdf");
+    expect(download.getAttribute("href")).toBe("blob:file");
   });
 
   it("shows an image inside the chat", async () => {

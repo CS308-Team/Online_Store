@@ -34,7 +34,7 @@ const formatTime = (value) => {
 
 const formatSize = (bytes) => (bytes >= 1024 * 1024 ? `${(bytes / 1024 / 1024).toFixed(1)} MB` : `${Math.max(1, Math.round(bytes / 1024))} KB`);
 
-// SHOP-330: an image is shown, a video can be played, a PDF opens in a new tab.
+// SHOP-330: an image is shown, a video can be played, a PDF opens in a new tab; each has a Download link.
 // The file needs the chat login, so it is loaded once as a blob and shown from a local URL.
 function Attachment({ file, who }) {
   const [state, setState] = useState({ url: null, failed: false });
@@ -57,11 +57,32 @@ function Attachment({ file, who }) {
   const label = `${file.file_name} (${formatSize(file.size_bytes)})`;
   if (state.failed) return <span className="chat-file field-error">Couldn't load {file.file_name}.</span>;
   if (!state.url) return <span className="chat-file mono-xs">Loading {file.file_name}…</span>;
+  // Every file can also be saved under its own name (final demo step 3.4: the agent downloads the invoice)
+  const download = (
+    <a href={state.url} download={file.file_name} className="chat-download mono-xs" aria-label={`Download ${file.file_name}`}>
+      Download
+    </a>
+  );
   if (file.content_type.startsWith("image/")) {
-    return <a href={state.url} target="_blank" rel="noreferrer" className="chat-file"><img src={state.url} alt={file.file_name} className="chat-image" /></a>;
+    return (
+      <span className="chat-attachment">
+        <a href={state.url} target="_blank" rel="noreferrer" className="chat-file"><img src={state.url} alt={file.file_name} className="chat-image" /></a>
+        {download}
+      </span>
+    );
   }
   if (file.content_type.startsWith("video/")) {
-    return <video src={state.url} controls className="chat-video" aria-label={file.file_name} />;
+    return (
+      <span className="chat-attachment">
+        <video src={state.url} controls className="chat-video" aria-label={file.file_name} />
+        {download}
+      </span>
+    );
   }
-  return <a href={state.url} target="_blank" rel="noreferrer" className="chat-file chat-pdf"><span className="mono-xs">PDF</span> {label}</a>;
+  return (
+    <span className="chat-attachment">
+      <a href={state.url} target="_blank" rel="noreferrer" className="chat-file chat-pdf"><span className="mono-xs">PDF</span> {label}</a>
+      {download}
+    </span>
+  );
 }
