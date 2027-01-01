@@ -1,5 +1,6 @@
 import { useEffect, useRef, useState } from "react";
 import { Link } from "react-router-dom";
+import { fetchInvoicePdf } from "../api/invoices";
 import { cancelOrder, getMyOrders } from "../api/orders";
 import { requestRefund } from "../api/refunds";
 import { useAuth } from "../auth/useAuth";
@@ -8,6 +9,7 @@ import OrderStatusBadge from "../components/OrderStatusBadge";
 import RefundStatus from "../components/RefundStatus";
 import VinylLoader from "../components/VinylLoader";
 import { formatPrice } from "../utils/format";
+import { downloadPdf, invoiceFileName, invoicePdfErrorMessage } from "../utils/invoicePdf";
 import { normalizeStatus, statusInfo } from "../utils/orderStatus";
 import { refundedTotal, returnableQuantity, returnDeadline } from "../utils/refunds";
 
@@ -61,6 +63,8 @@ export default function OrderHistoryPage() {
   // busy and errors are kept per order item.
   const [returning, setReturning] = useState(null);
   const [returnState, setReturnState] = useState({ busyId: null, errors: {} });
+  // Invoice PDF download per order (final demo step 1.4; GET /orders/{id}/invoice/pdf, SHOP-226)
+  const [pdfState, setPdfState] = useState({ busyId: null, errors: {} });
 
   useEffect(() => {
     const request = ++latestRequest.current;
@@ -125,6 +129,13 @@ export default function OrderHistoryPage() {
       .finally(() => setReturnState((r) => ({ ...r, busyId: null })));
   };
 
+  const runDownload = (orderId) => {
+    setPdfState((p) => ({ busyId: orderId, errors: { ...p.errors, [orderId]: "" } }));
+    downloadPdf(() => fetchInvoicePdf(orderId, auth.token), invoiceFileName(orderId))
+      .catch((err) => setPdfState((p) => ({ ...p, errors: { ...p.errors, [orderId]: invoicePdfErrorMessage(err) } })))
+      .finally(() => setPdfState((p) => ({ ...p, busyId: null })));
+  };
+
   const confirmingOrder = confirming == null ? null : orders.find((o) => o.order_id === confirming);
 
   return (
@@ -149,6 +160,9 @@ export default function OrderHistoryPage() {
               error={cancelState.errors[order.order_id]}
               onRequestCancel={() => setConfirming(order.order_id)}
               returnState={returnState} now={state.loadedAt}
+              pdfBusy={pdfState.busyId === order.order_id}
+              pdfError={pdfState.errors[order.order_id]}
+              onDownloadInvoice={() => runDownload(order.order_id)}
               onRequestReturn={(item) => setReturning({ order, item })} />
           ))}
         </ol>
@@ -207,7 +221,7 @@ function ReturnDialog({ order, item, onConfirm, onCancel }) {
   );
 }
 
-function OrderCard({ order, busy, error, onRequestCancel, returnState, onRequestReturn, now }) {
+function OrderCard({ order, busy, error, onRequestCancel, returnState, onRequestReturn, now, pdfBusy, pdfError, onDownloadInvoice }) {
   const { step } = statusInfo(order.status);
   // SHOP-185: products can be reviewed once the order is delivered
   const delivered = normalizeStatus(order.status) === "delivered";
@@ -289,9 +303,14 @@ function OrderCard({ order, busy, error, onRequestCancel, returnState, onRequest
             </button>
           )}
           <Link to={`/invoice/${order.order_id}`} className="link">View invoice</Link>
+          <button type="button" className="btn btn-sm btn-ghost order-invoice-pdf" disabled={pdfBusy}
+            aria-label={`Download invoice PDF for order #${order.order_id}`} onClick={onDownloadInvoice}>
+            {pdfBusy ? "Downloading…" : "Download PDF"}
+          </button>
         </div>
       </footer>
       {error && <p className="field-error order-cancel-error" role="alert">{error}</p>}
+      {pdfError && <p className="field-error order-cancel-error" role="alert">{pdfError}</p>}
     </li>
   );
 }

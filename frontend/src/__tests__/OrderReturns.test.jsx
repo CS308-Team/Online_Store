@@ -146,3 +146,40 @@ describe("Returning a product from the order history (SHOP-318, SHOP-319)", () =
     expect(spy.mock.calls.some(([, o]) => o?.method === "POST")).toBe(false);
   });
 });
+
+// Final demo step 1.4: the customer downloads the invoice PDF from the order history
+describe("Invoice PDF in the order history", () => {
+  it("downloads the order's invoice with the customer's login", async () => {
+    URL.createObjectURL = vi.fn(() => "blob:invoice-102");
+    URL.revokeObjectURL = vi.fn();
+    const click = vi.spyOn(HTMLAnchorElement.prototype, "click").mockImplementation(() => {});
+    const spy = vi.spyOn(globalThis, "fetch").mockImplementation(async (url) =>
+      String(url).endsWith("/invoice/pdf")
+        ? { ok: true, status: 200, blob: async () => new Blob(["%PDF-1.4"], { type: "application/pdf" }) }
+        : json(200, [recent, old]));
+    render(
+      <AuthContext.Provider value={{ auth: { token: "cust0", role: "Customer" }, isLoggedIn: true, logout: () => {} }}>
+        <MemoryRouter initialEntries={["/orders"]}><Routes><Route path="/orders" element={<OrderHistoryPage />} /></Routes></MemoryRouter>
+      </AuthContext.Provider>
+    );
+    fireEvent.click(await screen.findByRole("button", { name: "Download invoice PDF for order #102" }));
+    await waitFor(() => expect(click).toHaveBeenCalled());
+    const [url, options] = spy.mock.calls.find(([u]) => String(u).endsWith("/invoice/pdf"));
+    expect(String(url)).toBe("/api/orders/102/invoice/pdf");
+    expect(options.headers.Authorization).toBe("Bearer cust0");
+    expect(click.mock.instances[0].download).toBe("invoice_102.pdf");
+    expect(click.mock.instances[0].href).toBe("blob:invoice-102");
+  });
+
+  it("says when the invoice can't be found", async () => {
+    vi.spyOn(globalThis, "fetch").mockImplementation(async (url) =>
+      String(url).endsWith("/invoice/pdf") ? json(404, { detail: "Invoice not found" }) : json(200, [recent]));
+    render(
+      <AuthContext.Provider value={{ auth: { token: "cust0", role: "Customer" }, isLoggedIn: true, logout: () => {} }}>
+        <MemoryRouter initialEntries={["/orders"]}><Routes><Route path="/orders" element={<OrderHistoryPage />} /></Routes></MemoryRouter>
+      </AuthContext.Provider>
+    );
+    fireEvent.click(await screen.findByRole("button", { name: "Download invoice PDF for order #102" }));
+    expect((await within(card(102)).findByRole("alert")).textContent).toBe("This invoice could not be found.");
+  });
+});
