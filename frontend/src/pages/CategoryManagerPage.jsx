@@ -130,7 +130,7 @@ export default function CategoryManagerPage() {
       {categories.length === 0 ? (
         <div className="card empty-state">
           <span className="mono-xs">No categories</span>
-          <h3>Add the first category above.</h3>
+          <h2>Add the first category above.</h2>
         </div>
       ) : (
         <div className="table-scroll">

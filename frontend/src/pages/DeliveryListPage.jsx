@@ -109,13 +109,13 @@ export default function DeliveryListPage() {
       {orders.length === 0 ? (
         <div className="card empty-state">
           <span className="mono-xs">Nothing to deliver</span>
-          <h3>No orders to deliver yet.</h3>
+          <h2>No orders to deliver yet.</h2>
           <p className="muted">New orders appear here as soon as a customer pays.</p>
         </div>
       ) : shown.length === 0 ? (
         <div className="card empty-state">
           <span className="mono-xs">No matches</span>
-          <h3>No {filterLabel} orders right now.</h3>
+          <h2>No {filterLabel} orders right now.</h2>
           <button type="button" className="link" onClick={() => setFilter("all")}>Show all deliveries</button>
         </div>
       ) : (

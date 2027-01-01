@@ -107,12 +107,12 @@ export default function ProductStockPage() {
       {products.length === 0 ? (
         <div className="card empty-state">
           <span className="mono-xs">No products</span>
-          <h3>There are no products in the store yet.</h3>
+          <h2>There are no products in the store yet.</h2>
         </div>
       ) : shown.length === 0 ? (
         <div className="card empty-state">
           <span className="mono-xs">No match</span>
-          <h3>No product name contains “{query.trim()}”.</h3>
+          <h2>No product name contains “{query.trim()}”.</h2>
           <button type="button" className="btn btn-sm btn-ghost" onClick={() => setQuery("")}>Clear search</button>
         </div>
       ) : (

@@ -14,8 +14,9 @@ export default function StarRating({ value = 0, count, max = 5, onChange, name =
   const stars = "★".repeat(max);
 
   return (
-    <div className="star-rating" aria-label={`Rated ${rating.toFixed(1)} out of ${max}`}>
-      <span className="stars" aria-hidden="true">
+    <div className="star-rating">
+      {/* SHOP-348: the label sits on an image role (a plain div may not carry one) and the count stays readable */}
+      <span className="stars" role="img" aria-label={`Rated ${rating.toFixed(1)} out of ${max}`}>
         <span className="stars-empty">{stars}</span>
         <span className="stars-full" style={{ width: `${percent}%` }}>{stars}</span>
       </span>

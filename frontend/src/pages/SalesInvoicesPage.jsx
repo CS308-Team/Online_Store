@@ -68,7 +68,7 @@ export default function SalesInvoicesPage() {
       ) : invoices.length === 0 ? (
         <div className="card empty-state">
           <span className="mono-xs">No invoices</span>
-          <h3>No orders in this date range.</h3>
+          <h2>No orders in this date range.</h2>
           <p className="muted">Try a wider range.</p>
         </div>
       ) : (
