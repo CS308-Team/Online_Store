@@ -13,7 +13,7 @@ from fastapi import BackgroundTasks, Depends, FastAPI, HTTPException, Query, Res
 from fastapi.security import HTTPAuthorizationCredentials, HTTPBearer
 from typing import Literal
 
-from invoice_mail import build_invoice_pdf, money, send_discount_email, send_invoice_email
+from invoice_mail import build_invoice_pdf, money, send_discount_email, send_invoice_email, send_refund_email
 
 load_dotenv()
 
@@ -257,6 +257,8 @@ def require_role(*allowed_roles: str):
         return current_user
     return checker
 
+# SHOP-341: who may use which endpoint is listed in backend/API_ROLES.md; add new endpoints there too
+
 
 @app.get("/")
 def home():
@@ -453,7 +455,7 @@ def me(current_user: dict = Depends(get_current_user)):
 
 # SHOP-91: müşteri kendi profilini görür (şifre asla dönmez)
 @app.get("/profile")
-def get_profile(current_user: dict = Depends(get_current_user)):
+def get_profile(current_user: dict = Depends(require_role(CUSTOMER))):
     connection = get_connection()
     try:
         with connection.cursor() as cursor:
@@ -474,7 +476,7 @@ def product_manager_check(current_user: dict = Depends(require_role(PRODUCT_MANA
 
 # SHOP-83: sepeti listele
 @app.get("/cart")
-def get_cart(current_user: dict = Depends(get_current_user)):
+def get_cart(current_user: dict = Depends(require_role(CUSTOMER))):
     connection = get_connection()
     try:
         with connection.cursor() as cursor:
@@ -484,7 +486,7 @@ def get_cart(current_user: dict = Depends(get_current_user)):
 
 # SHOP-83: sepete ekle (varsa miktarı artırır)
 @app.post("/cart/items", status_code=201)
-def add_to_cart(data: CartItemRequest, current_user: dict = Depends(get_current_user)):
+def add_to_cart(data: CartItemRequest, current_user: dict = Depends(require_role(CUSTOMER))):
     connection = get_connection()
     try:
         with connection.cursor() as cursor:
@@ -501,7 +503,7 @@ def add_to_cart(data: CartItemRequest, current_user: dict = Depends(get_current_
 # SHOP-83: miktarı değiştir
 @app.patch("/cart/items/{product_id:int}")
 def change_quantity(product_id: int, data: CartQuantityRequest,
-                    current_user: dict = Depends(get_current_user)):
+                    current_user: dict = Depends(require_role(CUSTOMER))):
     connection = get_connection()
     try:
         with connection.cursor() as cursor:
@@ -518,7 +520,7 @@ def change_quantity(product_id: int, data: CartQuantityRequest,
 
 # SHOP-83: sepetten çıkar
 @app.delete("/cart/items/{product_id:int}")
-def remove_from_cart(product_id: int, current_user: dict = Depends(get_current_user)):
+def remove_from_cart(product_id: int, current_user: dict = Depends(require_role(CUSTOMER))):
     connection = get_connection()
     try:
         with connection.cursor() as cursor:
@@ -532,7 +534,7 @@ def remove_from_cart(product_id: int, current_user: dict = Depends(get_current_u
         connection.close()
 # SHOP-83: girişten sonra misafir sepetini kullanıcının sepetine kat
 @app.post("/cart/merge")
-def merge_cart(data: CartMergeRequest, current_user: dict = Depends(get_current_user)):
+def merge_cart(data: CartMergeRequest, current_user: dict = Depends(require_role(CUSTOMER))):
     # Misafir listesinde aynı ürün iki kez varsa önce topla
     guest_totals = {}
     for item in data.items:
@@ -562,7 +564,7 @@ def merge_cart(data: CartMergeRequest, current_user: dict = Depends(get_current_
 
 # SHOP-84: only logged-in customers can pay
 @app.post("/payment")
-def pay(data: PaymentRequest, current_user: dict = Depends(get_current_user)):
+def pay(data: PaymentRequest, current_user: dict = Depends(require_role(CUSTOMER))):
     if is_card_expired(data.expiry_month, data.expiry_year):
         raise HTTPException(status_code=400, detail="Card has expired")
     if not mock_bank_approves(data.card_number):
@@ -571,7 +573,7 @@ def pay(data: PaymentRequest, current_user: dict = Depends(get_current_user)):
     return {"status": "approved", "card_last4" : card_last4 }
 
 @app.post("/orders", status_code=201)
-def create_order(data: OrderRequest, current_user: dict = Depends(get_current_user)):
+def create_order(data: OrderRequest, current_user: dict = Depends(require_role(CUSTOMER))):
     if is_card_expired(data.payment.expiry_month, data.payment.expiry_year):
         raise HTTPException(status_code=400, detail="Card has expired")
     if not mock_bank_approves(data.payment.card_number):
@@ -639,8 +641,9 @@ def create_order(data: OrderRequest, current_user: dict = Depends(get_current_us
     return {"order_id": order_id, "total_price": total, "status": ORDER_PROCESSING, "email_sent": email_sent}
 # SHOP-84, SHOP-157 (story SHOP-90): a customer only ever sees their own orders, newest first.
 # Same field names as the invoice, so the order history page and the invoice page share one shape.
+# SHOP-310: every item also has its order_item_id (needed to request a refund) and its refund requests.
 @app.get("/orders")
-def list_my_orders(current_user: dict = Depends(get_current_user)):
+def list_my_orders(current_user: dict = Depends(require_role(CUSTOMER))):
     connection = get_connection()
     try:
         with connection.cursor() as cursor:
@@ -654,8 +657,8 @@ def list_my_orders(current_user: dict = Depends(get_current_user)):
 
             # One query for the items of all orders, instead of one query per order
             cursor.execute(
-                "SELECT order_items.order_id, order_items.product_id, products.name AS product_name, "
-                "order_items.quantity, order_items.unit_price "
+                "SELECT order_items.order_id, order_items.id AS order_item_id, order_items.product_id, "
+                "products.name AS product_name, order_items.quantity, order_items.unit_price "
                 "FROM order_items "
                 "JOIN orders ON order_items.order_id = orders.id "
                 "JOIN products ON order_items.product_id = products.id "
@@ -663,11 +666,23 @@ def list_my_orders(current_user: dict = Depends(get_current_user)):
                 (current_user["id"],),
             )
             items = cursor.fetchall()
+
+            # An item can have several refund requests, e.g. one guitar now and another one later
+            cursor.execute(
+                "SELECT order_item_id, id AS refund_id, quantity, refund_amount, status, created_at, decided_at "
+                "FROM refund_requests WHERE user_id = %s ORDER BY id",
+                (current_user["id"],),
+            )
+            refunds = cursor.fetchall()
     finally:
         connection.close()
 
+    refunds_by_item = {}
+    for refund in refunds:
+        refunds_by_item.setdefault(refund.pop("order_item_id"), []).append(refund)
     items_by_order = {}
     for item in items:
+        item["refunds"] = refunds_by_item.get(item["order_item_id"], [])
         order_id = item.pop("order_id")
         items_by_order.setdefault(order_id, []).append(item)
     for order in orders:
@@ -699,7 +714,7 @@ def change_status(order_id : int,  status_data : OrderStatusUpdate, current_user
     return {"old_status": order_stat["status"], "new_status": status_data.status}
 
 @app.patch("/orders/{order_id:int}/cancel")
-def cancel_order(order_id: int, current_user: dict = Depends(get_current_user)):
+def cancel_order(order_id: int, current_user: dict = Depends(require_role(CUSTOMER))):
     connection = get_connection()
     cursor = connection.cursor()
     try:
@@ -804,13 +819,13 @@ def find_invoice(order_id: int, current_user: dict) -> dict:
 
 # SHOP-150, SHOP-151 (story SHOP-88), SHOP-226 (story SHOP-159): invoice of one order.
 @app.get("/orders/{order_id:int}/invoice")
-def get_invoice(order_id: int, current_user: dict = Depends(get_current_user)):
+def get_invoice(order_id: int, current_user: dict = Depends(require_role(CUSTOMER, SALES_MANAGER, PRODUCT_MANAGER))):
     return find_invoice(order_id, current_user)
 
 
 # SHOP-226 (story SHOP-159): the same invoice as a PDF download, same access rule as above.
 @app.get("/orders/{order_id:int}/invoice/pdf")
-def download_invoice_pdf(order_id: int, current_user: dict = Depends(get_current_user)):
+def download_invoice_pdf(order_id: int, current_user: dict = Depends(require_role(CUSTOMER, SALES_MANAGER, PRODUCT_MANAGER))):
     invoice = find_invoice(order_id, current_user)
     return Response(
         content=build_invoice_pdf(invoice),
@@ -1309,7 +1324,7 @@ def email_discount_notifications(notification_ids: list[int]) -> None:
 
 # SHOP-278: the logged-in user's own notifications, newest first (header list, SHOP-277)
 @app.get("/notifications")
-def list_notifications(current_user: dict = Depends(get_current_user)):
+def list_notifications(current_user: dict = Depends(require_role(CUSTOMER))):
     connection = get_connection()
     try:
         with connection.cursor() as cursor:
@@ -1325,7 +1340,7 @@ def list_notifications(current_user: dict = Depends(get_current_user)):
 
 # SHOP-278: number on the header badge
 @app.get("/notifications/unread/count")
-def count_unread_notifications(current_user: dict = Depends(get_current_user)):
+def count_unread_notifications(current_user: dict = Depends(require_role(CUSTOMER))):
     connection = get_connection()
     try:
         with connection.cursor() as cursor:
@@ -1338,7 +1353,7 @@ def count_unread_notifications(current_user: dict = Depends(get_current_user)):
 
 # SHOP-278: mark one notification as read. Someone else's notification answers 404, as if it did not exist.
 @app.patch("/notifications/{notification_id:int}/read")
-def mark_notification_read(notification_id: int, current_user: dict = Depends(get_current_user)):
+def mark_notification_read(notification_id: int, current_user: dict = Depends(require_role(CUSTOMER))):
     connection = get_connection()
     try:
         with connection.cursor() as cursor:
@@ -1518,16 +1533,20 @@ def delete_category(category_id: int, current_user: dict = Depends(require_role(
     return Response(status_code=204)
 
 @app.post("/orders/{order_id}/refunds", status_code= 201)
-def refund_orders( order_id: int, body: RefundRequestCreate, current_user=Depends(get_current_user)):
+def refund_orders( order_id: int, body: RefundRequestCreate, current_user=Depends(require_role(CUSTOMER))):
         connection = get_connection()
         try:
+            connection.begin()
             with connection.cursor() as cursor:
+                # FOR UPDATE (SHOP-315): two requests for the same item wait for each other,
+                # so the "already requested" count below can never be read too early
                 cursor.execute(
                     "SELECT order_items.id, order_items.quantity, order_items.unit_price, " \
-                    "orders.status, orders.created_at " \
+                    "orders.status, orders.created_at, NOW() AS db_now " \
                     "FROM order_items " \
                     "JOIN orders ON orders.id = order_items.order_id " \
-                    "WHERE order_items.id = %s AND orders.id = %s AND orders.user_id = %s ",
+                    "WHERE order_items.id = %s AND orders.id = %s AND orders.user_id = %s " \
+                    "FOR UPDATE",
                     (body.order_item_id, order_id, current_user["id"])
                 )
                 item = cursor.fetchone()
@@ -1538,7 +1557,8 @@ def refund_orders( order_id: int, body: RefundRequestCreate, current_user=Depend
                 if item["status"] != ORDER_DELIVERED:
                     raise HTTPException(status_code=400, detail="Only delivered products can be refunded")
 
-                if datetime.now() - item["created_at"] > timedelta(days=30):
+                # The clock of the database on both sides: Python can be in another time zone
+                if item["db_now"] - item["created_at"] > timedelta(days=30):
                     raise HTTPException(status_code=400, detail="Refund window of 30 days has passed")
 
                 cursor.execute(
@@ -1568,7 +1588,9 @@ def refund_orders( order_id: int, body: RefundRequestCreate, current_user=Depend
                 "refund_amount": str(refund_amount),
                 "status": "requested",
             }
-
+        except Exception:
+            connection.rollback()
+            raise
         finally:
             connection.close()
            
@@ -1661,7 +1683,8 @@ def list_refunds(
         connection.close()
 
 @app.patch("/refunds/{refund_id:int}/approve")
-def approve_refund(refund_id: int, current_user: dict = Depends(require_role(SALES_MANAGER))):
+def approve_refund(refund_id: int, background_tasks: BackgroundTasks,
+                   current_user: dict = Depends(require_role(SALES_MANAGER))):
     connection = get_connection()
     try:
         connection.begin()
@@ -1691,12 +1714,39 @@ def approve_refund(refund_id: int, current_user: dict = Depends(require_role(SAL
             )
 
         connection.commit()
-        return {"refund_id": refund_id, "status": "approved"}
     except Exception:
         connection.rollback()
         raise
     finally:
         connection.close()
+    # SHOP-328: after the commit and after the response, so a failed e-mail cannot undo the refund
+    background_tasks.add_task(email_refund_approval, refund_id)
+    return {"refund_id": refund_id, "status": "approved"}
+
+
+def email_refund_approval(refund_id: int) -> None:
+    """SHOP-328 (story SHOP-310): requirement 16, tells the customer that the refund is approved and
+    how much is paid back. Runs in the background; a failure is only logged, the refund stays approved."""
+    try:
+        connection = get_connection()
+        try:
+            with connection.cursor() as cursor:
+                cursor.execute(
+                    "SELECT order_items.order_id, products.name AS product_name, refund_requests.quantity, "
+                    "refund_requests.refund_amount, users.name AS customer_name, users.email "
+                    "FROM refund_requests "
+                    "JOIN order_items ON order_items.id = refund_requests.order_item_id "
+                    "JOIN products ON products.id = order_items.product_id "
+                    "JOIN users ON users.id = refund_requests.user_id "
+                    "WHERE refund_requests.id = %s",
+                    (refund_id,),
+                )
+                refund = cursor.fetchone()
+        finally:
+            connection.close()
+        send_refund_email({"name": refund["customer_name"], "email": refund["email"]}, refund)
+    except Exception:
+        logger.exception("Refund e-mail for refund %s failed; the refund stays approved", refund_id)
 
 
 @app.patch("/refunds/{refund_id:int}/reject")
@@ -1730,3 +1780,676 @@ def reject_refund(refund_id: int, current_user: dict = Depends(require_role(SALE
     finally:
         connection.close()
 
+
+
+# ======================================================================
+# Sprint 5 (Yasin): wish list, live chat, chat files, security
+# SHOP-276, 292, 293, 294, 297, 298, 311, 312, 313
+# ======================================================================
+import asyncio
+import hashlib
+import hmac
+import json
+import re
+import secrets
+from contextlib import asynccontextmanager
+from pathlib import Path
+
+import redis
+import redis.asyncio
+from fastapi import File, Form, Header, Request, UploadFile, WebSocket, WebSocketDisconnect
+from fastapi.concurrency import run_in_threadpool
+from fastapi.encoders import jsonable_encoder
+from fastapi.exceptions import RequestValidationError
+from fastapi.responses import FileResponse, JSONResponse
+
+
+def read_token(token: str) -> dict | None:
+    """The user of a valid token, otherwise None. The chat socket (SHOP-294) gets its token in a message."""
+    try:
+        payload = jwt.decode(token, JWT_SECRET, algorithms=[JWT_ALGORITHM])
+    except jwt.InvalidTokenError:
+        return None
+    return {"id": int(payload["sub"]), "role": payload["role"]}
+
+
+# --- SHOP-292: real-time delivery of chat events through Redis pub/sub ---
+# Everything that happens in a chat is saved in MySQL first and then published here, so it reaches
+# both sides even when they are connected to different backend processes.
+REDIS_URL = os.getenv("REDIS_URL", "redis://localhost:6379/0")
+
+# Used by normal (sync) endpoints. It connects on first use, so the backend also starts without Redis.
+# The short timeouts keep a request from hanging when Redis is down.
+redis_client = redis.Redis.from_url(REDIS_URL, decode_responses=True,
+                                    socket_connect_timeout=1, socket_timeout=1)
+
+
+def chat_channel(conversation_id: int) -> str:
+    return f"chat:{conversation_id}"
+
+
+def publish_chat_event(conversation_id: int, event: dict) -> bool:
+    """Sends an event to everyone in the chat. Call it after the commit. Never raises: the message is
+    already saved, so a Redis problem only means that it is seen after the next reload."""
+    try:
+        redis_client.publish(chat_channel(conversation_id), json.dumps(jsonable_encoder(event)))
+        return True
+    except redis.RedisError:
+        logger.exception("Chat event for conversation %s could not be published", conversation_id)
+        return False
+
+
+@asynccontextmanager
+async def subscribe_to_chat(conversation_id: int):
+    """Yields an async iterator over the events of one conversation. The subscription is active before
+    the block starts, so events published while the block reads the history are not lost."""
+    client = redis.asyncio.Redis.from_url(REDIS_URL, decode_responses=True, socket_connect_timeout=2)
+    pubsub = client.pubsub()
+    try:
+        await pubsub.subscribe(chat_channel(conversation_id))
+        async with asyncio.timeout(5):
+            while (await pubsub.get_message(timeout=1)) is None:  # Redis confirms the subscription
+                pass
+        yield chat_events(pubsub)
+    finally:
+        await pubsub.aclose()
+        await client.aclose()
+
+
+async def chat_events(pubsub):
+    async for message in pubsub.listen():
+        if message["type"] == "message":
+            yield json.loads(message["data"])
+
+
+# --- SHOP-311: files sent in the live chat (PDF, image, video) ---
+# The type is read from the first bytes, never from the file name, so a script renamed to photo.png is refused.
+CHAT_UPLOAD_DIR = Path(os.getenv("CHAT_UPLOAD_DIR", Path(__file__).parent / "uploads" / "chat"))
+MAX_FILE_BYTES = 20 * 1024 * 1024
+MAX_NAME_LENGTH = 200
+
+# MP4 and MOV share the 'ftyp' header with HEIC/AVIF photos; the brand after it tells them apart.
+MP4_BRANDS = {b"isom", b"iso2", b"iso4", b"iso5", b"iso6", b"mp41", b"mp42", b"avc1", b"M4V ", b"MSNV", b"dash"}
+
+
+def detect_file_type(data: bytes) -> str | None:
+    """Content type of an allowed file, otherwise None."""
+    if data.startswith(b"%PDF-"):
+        return "application/pdf"
+    if data.startswith(b"\x89PNG\r\n\x1a\n"):
+        return "image/png"
+    if data.startswith(b"\xff\xd8\xff"):
+        return "image/jpeg"
+    if data.startswith((b"GIF87a", b"GIF89a")):
+        return "image/gif"
+    if data[:4] == b"RIFF" and data[8:12] == b"WEBP":
+        return "image/webp"
+    if data[4:8] == b"ftyp":
+        if data[8:12] == b"qt  ":
+            return "video/quicktime"
+        if data[8:12] in MP4_BRANDS:
+            return "video/mp4"
+    if data.startswith(b"\x1a\x45\xdf\xa3") and b"webm" in data[:64]:
+        return "video/webm"
+    return None
+
+
+def clean_file_name(name: str | None) -> str:
+    """The name shown in the chat: no folders and no control characters."""
+    base = re.split(r"[\\/]", name or "")[-1]
+    base = "".join(ch for ch in base if ch.isprintable()).strip(" .")
+    return base[-MAX_NAME_LENGTH:] or "file"
+
+
+def save_chat_file(data: bytes) -> str:
+    """Writes the file under a random name (the customer's name never becomes a path)."""
+    CHAT_UPLOAD_DIR.mkdir(parents=True, exist_ok=True)
+    stored_name = secrets.token_hex(16)
+    (CHAT_UPLOAD_DIR / stored_name).write_bytes(data)
+    return stored_name
+
+
+def delete_chat_file(stored_name: str) -> None:
+    (CHAT_UPLOAD_DIR / stored_name).unlink(missing_ok=True)
+
+
+# --- Password guessing: 5 wrong passwords block the e-mail + address pair for 15 minutes ---
+MAX_LOGIN_FAILURES = 5
+LOGIN_BLOCK_SECONDS = 15 * 60
+
+
+def login_key(email: str, address: str) -> str:
+    return "login-fail:" + hashlib.sha256(f"{email}|{address}".encode()).hexdigest()
+
+
+# Counted in Redis. If Redis is down nobody is blocked: logging in must not depend on it.
+def login_blocked(email: str, address: str) -> bool:
+    try:
+        return int(redis_client.get(login_key(email, address)) or 0) >= MAX_LOGIN_FAILURES
+    except redis.RedisError:
+        logger.warning("Redis is not reachable, login attempts are not limited")
+        return False
+
+
+def record_login_failure(email: str, address: str) -> None:
+    key = login_key(email, address)
+    try:
+        with redis_client.pipeline() as pipe:  # one transaction, so the key can never stay without an expiry
+            pipe.incr(key)
+            pipe.expire(key, LOGIN_BLOCK_SECONDS)
+            pipe.execute()
+    except redis.RedisError:
+        pass
+
+
+def clear_login_failures(email: str, address: str) -> None:
+    try:
+        redis_client.delete(login_key(email, address))
+    except redis.RedisError:
+        pass
+
+
+# The login endpoint itself is unchanged: this runs around it and counts its 401 answers.
+@app.middleware("http")
+async def limit_failed_logins(request: Request, call_next):
+    if request.method != "POST" or request.url.path != "/login":
+        return await call_next(request)
+    try:
+        email = str(json.loads(await request.body())["email"]).strip().lower()
+    except (ValueError, KeyError, TypeError):
+        return await call_next(request)  # the endpoint answers 422
+    address = request.client.host if request.client else ""
+    if await run_in_threadpool(login_blocked, email, address):
+        return JSONResponse(status_code=429, headers={"Retry-After": str(LOGIN_BLOCK_SECONDS)},
+                            content={"detail": "Too many failed logins. Please try again in 15 minutes."})
+    response = await call_next(request)
+    if response.status_code == 401:
+        await run_in_threadpool(record_login_failure, email, address)
+    elif response.status_code == 200:
+        await run_in_threadpool(clear_login_failures, email, address)
+    return response
+
+
+# SHOP-313: FastAPI's default 422 answer repeats what the user typed, so a mistyped card number or
+# password came back in the response. Only the place and the reason of the error are sent now.
+@app.exception_handler(RequestValidationError)
+def validation_error(request: Request, exc: RequestValidationError):
+    errors = [{"type": e["type"], "loc": e["loc"], "msg": e["msg"]} for e in exc.errors()]
+    return JSONResponse(status_code=422, content={"detail": jsonable_encoder(errors)})
+
+
+# SHOP-313: answers to a logged-in user or a guest chat (invoices, profile, messages) are not kept in caches
+@app.middleware("http")
+async def security_headers(request: Request, call_next):
+    response = await call_next(request)
+    response.headers["X-Content-Type-Options"] = "nosniff"
+    response.headers["X-Frame-Options"] = "DENY"
+    if "authorization" in request.headers or "x-guest-session" in request.headers or request.url.path == "/login":
+        response.headers["Cache-Control"] = "no-store"
+    return response
+
+
+# --- Wish list (story SHOP-257, table SHOP-275) ---
+
+class WishlistRequest(BaseModel):
+    product_id: int
+
+
+def read_wishlist(cursor, user_id: int) -> list[dict]:
+    """The products of a wish list, last added first, with the same fields as the catalog.
+    Like in the catalog, deactivated and unpriced products are left out."""
+    cursor.execute(
+        "SELECT products.*, categories.name AS category, " + RATING_COLUMNS + " "
+        "FROM wishlist_items "
+        "JOIN products ON wishlist_items.product_id = products.id "
+        "JOIN categories ON products.category_id = categories.id "
+        + RATING_JOIN +
+        "WHERE wishlist_items.user_id = %s AND products.is_active = TRUE AND products.price IS NOT NULL "
+        "ORDER BY wishlist_items.id DESC",
+        (user_id,),
+    )
+    products = cursor.fetchall()
+    for product in products:
+        product.pop("cost", None)  # SHOP-227: cost is only for the product manager
+    return products
+
+
+# SHOP-276: list, add, remove. Only customers have a wish list.
+@app.get("/wishlist")
+def get_wishlist(current_user: dict = Depends(require_role(CUSTOMER))):
+    connection = get_connection()
+    try:
+        with connection.cursor() as cursor:
+            return read_wishlist(cursor, current_user["id"])
+    finally:
+        connection.close()
+
+
+@app.post("/wishlist", status_code=201)
+def add_to_wishlist(data: WishlistRequest, current_user: dict = Depends(require_role(CUSTOMER))):
+    connection = get_connection()
+    try:
+        with connection.cursor() as cursor:
+            cursor.execute("SELECT id FROM products WHERE id = %s AND is_active = TRUE AND price IS NOT NULL",
+                           (data.product_id,))
+            if cursor.fetchone() is None:
+                raise HTTPException(status_code=404, detail="Product not found")
+            # adding twice changes nothing (UNIQUE user_id, product_id)
+            cursor.execute(
+                "INSERT INTO wishlist_items (user_id, product_id) VALUES (%s, %s) "
+                "ON DUPLICATE KEY UPDATE product_id = VALUES(product_id)",
+                (current_user["id"], data.product_id),
+            )
+        connection.commit()
+    finally:
+        connection.close()
+    return {"product_id": data.product_id, "in_wishlist": True}
+
+
+@app.delete("/wishlist/{product_id:int}", status_code=204)
+def remove_from_wishlist(product_id: int, current_user: dict = Depends(require_role(CUSTOMER))):
+    connection = get_connection()
+    try:
+        with connection.cursor() as cursor:
+            cursor.execute("DELETE FROM wishlist_items WHERE user_id = %s AND product_id = %s",
+                           (current_user["id"], product_id))
+        connection.commit()
+    finally:
+        connection.close()
+    return Response(status_code=204)
+
+
+# --- Live chat (requirement 13, stories SHOP-262, SHOP-263, SHOP-311, SHOP-312) ---
+# How the frontend uses it: backend/CHAT_API.md
+# A chat is waiting (in the queue) -> active (claimed by one agent) -> closed.
+CHAT_WAITING = "waiting"
+CHAT_ACTIVE = "active"
+CHAT_CLOSED = "closed"
+MAX_MESSAGE_LENGTH = 2000
+CHAT_LOGIN_SECONDS = 10  # a socket that does not say who it is within this time is closed
+
+
+class ChatStartRequest(BaseModel):
+    guest_session_id: str | None = Field(default=None, max_length=64)
+
+
+def chat_role(conversation: dict | None, user: dict | None, guest_session_id: str | None) -> str:
+    """'customer' or 'agent': the side this caller is on. Everyone else gets 404, as if the chat did
+    not exist, so ids cannot be probed. An agent gets in only after claiming the chat."""
+    if conversation is not None:
+        if user is not None:
+            if user["role"] == CUSTOMER and conversation["user_id"] == user["id"]:
+                return "customer"
+            if user["role"] == SUPPORT_AGENT and conversation["agent_id"] == user["id"]:
+                return "agent"
+        if guest_session_id and conversation["guest_session_id"] and hmac.compare_digest(
+                conversation["guest_session_id"].encode(), guest_session_id.encode()):
+            return "customer"
+    raise HTTPException(status_code=404, detail="Chat not found")
+
+
+def read_messages(cursor, conversation_id: int, after_id: int = 0, message_id: int | None = None) -> list[dict]:
+    query = (
+        "SELECT messages.id, messages.conversation_id, messages.sender_role AS sender, "
+        "users.name AS sender_name, messages.body AS text, messages.created_at, "
+        "chat_attachments.id AS attachment_id, chat_attachments.file_name, "
+        "chat_attachments.content_type, chat_attachments.size_bytes "
+        "FROM messages LEFT JOIN users ON messages.sender_id = users.id "
+        "LEFT JOIN chat_attachments ON chat_attachments.message_id = messages.id "
+        "WHERE messages.conversation_id = %s AND messages.id > %s "
+    )
+    params = [conversation_id, after_id]
+    if message_id is not None:
+        query += "AND messages.id = %s "
+        params.append(message_id)
+    cursor.execute(query + "ORDER BY messages.id", params)
+    messages = cursor.fetchall()
+    for message in messages:
+        file = {"id": message.pop("attachment_id"), "file_name": message.pop("file_name"),
+                "content_type": message.pop("content_type"), "size_bytes": message.pop("size_bytes")}
+        message["attachment"] = file if file["id"] is not None else None
+        message["sender_name"] = message["sender_name"] or "Guest"
+    return messages
+
+
+def save_message(conversation_id: int, user: dict | None, guest_session_id: str | None,
+                 text: str | None, attachment: dict | None = None) -> dict:
+    """Saves a message of either side and sends it to everyone in the chat."""
+    connection = get_connection()
+    try:
+        with connection.cursor() as cursor:
+            # locked, so a message cannot slip in while the chat is being closed
+            cursor.execute("SELECT * FROM conversations WHERE id = %s FOR UPDATE", (conversation_id,))
+            conversation = cursor.fetchone()
+            sender = chat_role(conversation, user, guest_session_id)
+            if conversation["status"] == CHAT_CLOSED:
+                raise HTTPException(status_code=409, detail="This chat is closed")
+            sender_id = conversation["user_id"] if sender == "customer" else conversation["agent_id"]
+            cursor.execute(
+                "INSERT INTO messages (conversation_id, sender_id, sender_role, body) VALUES (%s, %s, %s, %s)",
+                (conversation_id, sender_id, sender, text),
+            )
+            message_id = cursor.lastrowid
+            if attachment is not None:
+                cursor.execute(
+                    "INSERT INTO chat_attachments (message_id, file_name, stored_name, content_type, size_bytes) "
+                    "VALUES (%s, %s, %s, %s, %s)",
+                    (message_id, attachment["file_name"], attachment["stored_name"],
+                     attachment["content_type"], attachment["size_bytes"]),
+                )
+            message = read_messages(cursor, conversation_id, message_id=message_id)[0]
+        connection.commit()
+    finally:
+        connection.close()
+    publish_chat_event(conversation_id, {"type": "message", "message": message})
+    return message
+
+
+# SHOP-293, SHOP-294: start a chat, or continue the open one. With a valid token the chat belongs to the
+# customer; otherwise to a guest session id, which the browser keeps and sends to come back to the chat.
+@app.post("/chat/conversations", status_code=201)
+def start_chat(data: ChatStartRequest, response: Response, user: dict | None = Depends(get_optional_user)):
+    if user is not None and user["role"] != CUSTOMER:
+        raise HTTPException(status_code=403, detail="Only customers and guests can start a chat")
+    connection = get_connection()
+    try:
+        with connection.cursor() as cursor:
+            guest_session_id = None
+            if user is not None:
+                # locking the customer keeps two tabs from opening two chats at the same moment
+                cursor.execute("SELECT id FROM users WHERE id = %s FOR UPDATE", (user["id"],))
+                if cursor.fetchone() is None:
+                    raise HTTPException(status_code=401, detail="User not found")
+                owner, value = "user_id", user["id"]
+            else:
+                owner, value = "guest_session_id", data.guest_session_id
+            cursor.execute(
+                f"SELECT id, status FROM conversations WHERE {owner} = %s AND status <> %s "
+                "ORDER BY id DESC LIMIT 1", (value, CHAT_CLOSED))
+            conversation = cursor.fetchone()
+            if conversation is not None:
+                response.status_code = 200
+                guest_session_id = value if user is None else None
+            else:
+                if user is None:  # always made here: an id chosen by the browser could be guessed
+                    guest_session_id = secrets.token_urlsafe(32)
+                cursor.execute("INSERT INTO conversations (user_id, guest_session_id, status) VALUES (%s, %s, %s)",
+                               (user["id"] if user else None, guest_session_id, CHAT_WAITING))
+                conversation = {"id": cursor.lastrowid, "status": CHAT_WAITING}
+        connection.commit()
+    finally:
+        connection.close()
+    return {**conversation, "guest_session_id": guest_session_id}
+
+
+def open_chat(conversation_id: int, user: dict | None, guest_session_id: str | None,
+              after_id: int = 0) -> tuple[dict, str, list[dict]]:
+    """(conversation, side of the caller, messages); 404 when the caller is not in the chat."""
+    connection = get_connection()
+    try:
+        with connection.cursor() as cursor:
+            cursor.execute(
+                "SELECT conversations.*, users.name AS agent_name FROM conversations "
+                "LEFT JOIN users ON conversations.agent_id = users.id WHERE conversations.id = %s",
+                (conversation_id,),
+            )
+            conversation = cursor.fetchone()
+            role = chat_role(conversation, user, guest_session_id)
+            return conversation, role, read_messages(cursor, conversation_id, after_id)
+    finally:
+        connection.close()
+
+
+# The messages without a socket, e.g. to read a closed chat again
+@app.get("/chat/conversations/{conversation_id:int}/messages")
+def list_chat_messages(conversation_id: int, after_id: int = Query(default=0, ge=0),
+                       user: dict | None = Depends(get_optional_user),
+                       x_guest_session: str | None = Header(default=None)):
+    return open_chat(conversation_id, user, x_guest_session, after_id)[2]
+
+
+# Either side ends the chat, so that it leaves the queue
+@app.post("/chat/conversations/{conversation_id:int}/close")
+def close_chat(conversation_id: int, user: dict | None = Depends(get_optional_user),
+               x_guest_session: str | None = Header(default=None)):
+    connection = get_connection()
+    try:
+        with connection.cursor() as cursor:
+            cursor.execute("SELECT * FROM conversations WHERE id = %s FOR UPDATE", (conversation_id,))
+            conversation = cursor.fetchone()
+            chat_role(conversation, user, x_guest_session)
+            if conversation["status"] != CHAT_CLOSED:
+                cursor.execute("UPDATE conversations SET status = %s, closed_at = NOW() WHERE id = %s",
+                               (CHAT_CLOSED, conversation_id))
+        connection.commit()
+    finally:
+        connection.close()
+    publish_chat_event(conversation_id, {"type": "closed"})
+    return {"id": conversation_id, "status": CHAT_CLOSED}
+
+
+# SHOP-294: the live connection for guests, customers and the agent who claimed the chat.
+# The first message says who is connecting: {"type": "auth", "token": ...} or {..., "guest_session_id": ...}.
+# They are not in the URL because URLs end up in server logs and in the browser history.
+@app.websocket("/chat/ws/{conversation_id:int}")
+async def chat_socket(websocket: WebSocket, conversation_id: int):
+    await websocket.accept()
+    try:
+        async with asyncio.timeout(CHAT_LOGIN_SECONDS):
+            hello = await websocket.receive_json()
+    except WebSocketDisconnect:
+        return
+    except (TimeoutError, ValueError, KeyError):
+        await websocket.close(4401, "Send the auth message first")
+        return
+    if not isinstance(hello, dict) or hello.get("type") != "auth":
+        await websocket.close(4401, "Send the auth message first")
+        return
+    token, guest_session_id = hello.get("token"), hello.get("guest_session_id")
+    user = read_token(token) if isinstance(token, str) else None
+    guest_session_id = guest_session_id if isinstance(guest_session_id, str) else None
+    if user is None and guest_session_id is None:
+        await websocket.close(4401, "Invalid or expired token")
+        return
+
+    try:
+        # checked before subscribing, and read again after it so that no message falls in between
+        await run_in_threadpool(open_chat, conversation_id, user, guest_session_id)
+        async with subscribe_to_chat(conversation_id) as events:
+            conversation, role, messages = await run_in_threadpool(
+                open_chat, conversation_id, user, guest_session_id)
+            await websocket.send_json(jsonable_encoder({
+                "type": "ready", "role": role, "status": conversation["status"],
+                "agent_name": conversation["agent_name"], "messages": messages}))
+            if conversation["status"] == CHAT_CLOSED:
+                await websocket.close(1000, "This chat is closed")
+                return
+            last_id = messages[-1]["id"] if messages else 0
+            tasks = [asyncio.create_task(receive_chat(websocket, conversation_id, user, guest_session_id)),
+                     asyncio.create_task(forward_chat(websocket, events, last_id))]
+            try:
+                done, _ = await asyncio.wait(tasks, return_when=asyncio.FIRST_COMPLETED)
+            finally:
+                for task in tasks:
+                    task.cancel()
+                await asyncio.gather(*tasks, return_exceptions=True)
+            for task in done:
+                task.result()  # raises what stopped the chat
+    except WebSocketDisconnect:
+        pass
+    except HTTPException as error:
+        await websocket.close(4404, error.detail)
+    except (redis.RedisError, OSError, TimeoutError):
+        logger.exception("Live connection of chat %s was lost", conversation_id)
+        try:
+            await websocket.close(1011, "Live chat is not available right now")
+        except RuntimeError:
+            pass  # the browser has already gone
+
+
+async def receive_chat(websocket: WebSocket, conversation_id: int, user: dict | None, guest_session_id: str | None):
+    """Saves what this side writes. Its own messages come back through forward_chat like everyone else's."""
+    while True:
+        error = None
+        try:
+            data = await websocket.receive_json()
+            text = data.get("text") if isinstance(data, dict) and data.get("type") == "message" else None
+            text = text.strip() if isinstance(text, str) else ""
+            if not 1 <= len(text) <= MAX_MESSAGE_LENGTH:
+                error = f"A message must have 1 to {MAX_MESSAGE_LENGTH} characters"
+        except (ValueError, KeyError):  # not JSON, or a binary frame
+            error = "Messages must be JSON"
+        if error is None:
+            try:
+                await run_in_threadpool(save_message, conversation_id, user, guest_session_id, text)
+            except HTTPException as refused:
+                error = refused.detail
+            except pymysql.MySQLError:
+                logger.exception("A message of chat %s could not be saved", conversation_id)
+                error = "The message could not be sent. Please try again."
+        if error is not None:
+            await websocket.send_json({"type": "error", "detail": error})
+
+
+async def forward_chat(websocket: WebSocket, events, last_id: int):
+    async for event in events:
+        if event["type"] == "message" and event["message"]["id"] <= last_id:
+            continue  # already sent with the history
+        await websocket.send_json(event)
+        if event["type"] == "closed":
+            await websocket.close(1000, "This chat is closed")
+            return
+
+
+# SHOP-297 (story SHOP-263): the queue, longest waiting first. view=mine lists the agent's own open chats.
+@app.get("/support/chats")
+def list_support_chats(view: Literal["waiting", "mine"] = "waiting",
+                       current_user: dict = Depends(require_role(SUPPORT_AGENT))):
+    if view == "waiting":
+        condition, params = "conversations.status = %s", (CHAT_WAITING,)
+    else:
+        condition, params = "conversations.status = %s AND conversations.agent_id = %s", (CHAT_ACTIVE,
+                                                                                          current_user["id"])
+    connection = get_connection()
+    try:
+        with connection.cursor() as cursor:
+            cursor.execute(
+                "SELECT conversations.id, conversations.status, conversations.created_at, conversations.claimed_at, "
+                "COALESCE(users.name, 'Guest') AS customer_name, conversations.user_id IS NULL AS is_guest, "
+                "last_message.body AS last_message, last_message.created_at AS last_message_at "
+                "FROM conversations LEFT JOIN users ON conversations.user_id = users.id "
+                "LEFT JOIN messages AS last_message ON last_message.id = "
+                "(SELECT MAX(id) FROM messages WHERE conversation_id = conversations.id) "
+                f"WHERE {condition} ORDER BY conversations.created_at, conversations.id", params)
+            chats = cursor.fetchall()
+    finally:
+        connection.close()
+    for chat in chats:
+        chat["is_guest"] = bool(chat["is_guest"])
+    return chats
+
+
+# SHOP-298: the row is locked, so when two agents click at the same moment the second one waits,
+# then sees that the chat is taken and gets 409.
+@app.post("/support/chats/{conversation_id:int}/claim")
+def claim_chat(conversation_id: int, current_user: dict = Depends(require_role(SUPPORT_AGENT))):
+    connection = get_connection()
+    try:
+        with connection.cursor() as cursor:
+            cursor.execute("SELECT status, agent_id FROM conversations WHERE id = %s FOR UPDATE", (conversation_id,))
+            conversation = cursor.fetchone()
+            if conversation is None:
+                raise HTTPException(status_code=404, detail="Chat not found")
+            if conversation["status"] == CHAT_CLOSED:
+                raise HTTPException(status_code=409, detail="This chat is closed")
+            already_mine = conversation["agent_id"] == current_user["id"]
+            if conversation["status"] == CHAT_ACTIVE and not already_mine:
+                raise HTTPException(status_code=409, detail="Another agent has already claimed this chat")
+            cursor.execute("SELECT name FROM users WHERE id = %s", (current_user["id"],))
+            agent = cursor.fetchone()
+            if agent is None:
+                raise HTTPException(status_code=401, detail="User not found")
+            if not already_mine:
+                cursor.execute(
+                    "UPDATE conversations SET status = %s, agent_id = %s, claimed_at = NOW() WHERE id = %s",
+                    (CHAT_ACTIVE, current_user["id"], conversation_id))
+        connection.commit()
+    finally:
+        connection.close()
+    if not already_mine:
+        publish_chat_event(conversation_id, {"type": "claimed", "agent_name": agent["name"]})
+    return {"id": conversation_id, "status": CHAT_ACTIVE, "agent_name": agent["name"]}
+
+
+# SHOP-312: profile, orders, cart and wish list of the customer in the chat. Only for the agent who claimed
+# it and only while it is open. The tax ID and card digits are not needed to help, so they are not sent.
+@app.get("/support/chats/{conversation_id:int}/customer")
+def get_chat_customer(conversation_id: int, current_user: dict = Depends(require_role(SUPPORT_AGENT))):
+    connection = get_connection()
+    try:
+        with connection.cursor() as cursor:
+            cursor.execute("SELECT * FROM conversations WHERE id = %s", (conversation_id,))
+            conversation = cursor.fetchone()
+            chat_role(conversation, current_user, None)
+            if conversation["status"] != CHAT_ACTIVE:
+                raise HTTPException(status_code=409, detail="This chat is closed")
+            user_id = conversation["user_id"]
+            if user_id is None:  # guests have no linked data
+                return {"is_guest": True, "profile": None, "orders": [], "cart": [], "wishlist": []}
+            cursor.execute("SELECT name, email, home_address FROM users WHERE id = %s", (user_id,))
+            return {
+                "is_guest": False,
+                "profile": cursor.fetchone(),
+                "orders": list_my_orders({"id": user_id}),
+                "cart": read_cart(cursor, user_id),
+                "wishlist": read_wishlist(cursor, user_id),
+            }
+    finally:
+        connection.close()
+
+
+# SHOP-311: send a PDF, image or video, with or without a text
+@app.post("/chat/conversations/{conversation_id:int}/attachments", status_code=201)
+def send_attachment(conversation_id: int, file: UploadFile = File(),
+                    text: str | None = Form(default=None, max_length=MAX_MESSAGE_LENGTH),
+                    user: dict | None = Depends(get_optional_user),
+                    x_guest_session: str | None = Header(default=None)):
+    open_chat(conversation_id, user, x_guest_session)  # 404 before anything is written to the disk
+    data = file.file.read(MAX_FILE_BYTES + 1)
+    if len(data) > MAX_FILE_BYTES:
+        raise HTTPException(status_code=413, detail="The file can be at most 20 MB")
+    content_type = detect_file_type(data)
+    if content_type is None:
+        raise HTTPException(status_code=415, detail="Only PDF, image (PNG, JPEG, GIF, WebP) and "
+                                                    "video (MP4, MOV, WebM) files can be sent")
+    stored_name = save_chat_file(data)
+    try:
+        return save_message(conversation_id, user, x_guest_session, (text or "").strip() or None, {
+            "file_name": clean_file_name(file.filename), "stored_name": stored_name,
+            "content_type": content_type, "size_bytes": len(data)})
+    except Exception:
+        delete_chat_file(stored_name)
+        raise
+
+
+# SHOP-311: only the two sides of the chat can open its files
+@app.get("/chat/attachments/{attachment_id:int}")
+def download_attachment(attachment_id: int, user: dict | None = Depends(get_optional_user),
+                        x_guest_session: str | None = Header(default=None)):
+    connection = get_connection()
+    try:
+        with connection.cursor() as cursor:
+            cursor.execute(
+                "SELECT chat_attachments.file_name, chat_attachments.stored_name, chat_attachments.content_type, "
+                "conversations.user_id, conversations.agent_id, conversations.guest_session_id "
+                "FROM chat_attachments JOIN messages ON chat_attachments.message_id = messages.id "
+                "JOIN conversations ON messages.conversation_id = conversations.id "
+                "WHERE chat_attachments.id = %s", (attachment_id,))
+            attachment = cursor.fetchone()
+    finally:
+        connection.close()
+    chat_role(attachment, user, x_guest_session)
+    path = CHAT_UPLOAD_DIR / attachment["stored_name"]
+    if not path.is_file():
+        raise HTTPException(status_code=404, detail="File not found")
+    return FileResponse(path, media_type=attachment["content_type"], filename=attachment["file_name"])

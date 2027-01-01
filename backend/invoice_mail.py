@@ -141,6 +141,27 @@ def send_discount_email(customer: dict, products: list[dict]) -> None:
     send_message(message, settings)
 
 
+def send_refund_email(customer: dict, refund: dict) -> None:
+    """SHOP-328 (story SHOP-310): tells the customer that the refund is approved and the refunded amount.
+    refund: dict with order_id, product_name, quantity, refund_amount. Raises on any SMTP error."""
+    settings = smtp_settings()
+
+    message = EmailMessage()
+    message["From"] = settings["sender"]
+    message["To"] = customer["email"]
+    message["Subject"] = f"Your refund for order #{refund['order_id']} is approved"
+    message.set_content(
+        f"Hello {customer['name']},\n\n"
+        "Your refund request is approved.\n\n"
+        f"Order: #{refund['order_id']}\n"
+        f"Product: {refund['product_name']}\n"
+        f"Quantity: {refund['quantity']}\n"
+        f"Refunded amount: {money(refund['refund_amount'])}\n\n"
+        f"{STORE_NAME}"
+    )
+    send_message(message, settings)
+
+
 def send_message(message: EmailMessage, settings: dict) -> None:
     # local_hostname: smtplib otherwise greets the server with the computer's name, and a name
     # with non-ASCII letters (e.g. "AnılYolcuPC") makes it crash before anything is sent.

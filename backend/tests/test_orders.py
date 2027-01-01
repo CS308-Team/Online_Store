@@ -19,10 +19,10 @@ ORDER_ROWS = [  # veritabanı bunları zaten en yeniden eskiye sıralı döndür
 ]
 
 ITEM_ROWS = [
-    {"order_id": 3, "product_id": 5, "product_name": "Jazz Classics CD", "quantity": 1, "unit_price": Decimal("12.99")},
-    {"order_id": 9, "product_id": 3, "product_name": "Kind of Blue", "quantity": 2, "unit_price": Decimal("34.99")},
-    {"order_id": 9, "product_id": 4, "product_name": "The Dark Side of the Moon", "quantity": 1, "unit_price": Decimal("39.99")},
-    {"order_id": 14, "product_id": 1, "product_name": "Classic Turntable", "quantity": 1, "unit_price": Decimal("249.99")},
+    {"order_id": 3, "order_item_id": 4, "product_id": 5, "product_name": "Jazz Classics CD", "quantity": 1, "unit_price": Decimal("12.99")},
+    {"order_id": 9, "order_item_id": 11, "product_id": 3, "product_name": "Kind of Blue", "quantity": 2, "unit_price": Decimal("34.99")},
+    {"order_id": 9, "order_item_id": 12, "product_id": 4, "product_name": "The Dark Side of the Moon", "quantity": 1, "unit_price": Decimal("39.99")},
+    {"order_id": 14, "order_item_id": 20, "product_id": 1, "product_name": "Classic Turntable", "quantity": 1, "unit_price": Decimal("249.99")},
 ]
 
 
@@ -59,8 +59,8 @@ class FakeConnection:
         self.closed = True
 
 
-def use_fake_db(monkeypatch, orders=ORDER_ROWS, items=ITEM_ROWS):
-    cursor = FakeCursor(orders, items)
+def use_fake_db(monkeypatch, orders=ORDER_ROWS, items=ITEM_ROWS, refunds=()):
+    cursor = FakeCursor(orders, items, refunds)
     connection = FakeConnection(cursor)
     monkeypatch.setattr(main, "get_connection", lambda: connection)
     return cursor, connection
@@ -92,8 +92,10 @@ def test_orders_returns_each_order_with_its_items(monkeypatch):
         "total_price": 109.97,
         "delivery_address": "Tuzla, Istanbul",
         "items": [
-            {"product_id": 3, "product_name": "Kind of Blue", "quantity": 2, "unit_price": 34.99},
-            {"product_id": 4, "product_name": "The Dark Side of the Moon", "quantity": 1, "unit_price": 39.99},
+            {"order_item_id": 11, "product_id": 3, "product_name": "Kind of Blue", "quantity": 2,
+             "unit_price": 34.99, "refunds": []},
+            {"order_item_id": 12, "product_id": 4, "product_name": "The Dark Side of the Moon", "quantity": 1,
+             "unit_price": 39.99, "refunds": []},
         ],
     }
 
@@ -124,20 +126,22 @@ def test_orders_query_sorts_newest_first_with_tie_breaker(monkeypatch):
     assert "ORDER BY created_at DESC, id DESC" in orders_query  # aynı saniyedeki iki sipariş
 
 
-def test_both_queries_use_the_logged_in_user(monkeypatch):
+def test_every_query_uses_the_logged_in_user(monkeypatch):
     cursor, _ = use_fake_db(monkeypatch)
     client.get("/orders", headers=auth_header(user_id=42))
-    (orders_query, orders_params), (items_query, items_params) = cursor.queries
+    (orders_query, orders_params), (items_query, items_params), (refunds_query, refunds_params) = cursor.queries
     assert "WHERE user_id = %s" in orders_query
     assert orders_params == (42,)  # id token'dan geliyor
     assert "WHERE orders.user_id = %s" in items_query
     assert items_params == (42,)  # başkasının ürün satırları da okunmuyor
+    assert "WHERE user_id = %s" in refunds_query
+    assert refunds_params == (42,)
 
 
-def test_orders_uses_two_queries_not_one_per_order(monkeypatch):
+def test_orders_uses_three_queries_not_one_per_order(monkeypatch):
     cursor, _ = use_fake_db(monkeypatch)
     client.get("/orders", headers=auth_header())
-    assert len(cursor.queries) == 2
+    assert len(cursor.queries) == 3
 
 
 def test_customer_with_no_orders_gets_empty_list(monkeypatch):
@@ -165,6 +169,26 @@ def test_orders_never_return_card_or_password(monkeypatch):
     assert "card" not in text
     assert "password" not in text
     assert all("password" not in query for query, _ in cursor.queries)
+
+
+# --- SHOP-310: refund status and refunded amount of every item ---
+
+def test_refunds_are_listed_under_the_right_item(monkeypatch):
+    asked, decided = datetime(2026, 11, 25, 9, 0, 0), datetime(2026, 11, 26, 12, 0, 0)
+    use_fake_db(monkeypatch, refunds=[
+        {"order_item_id": 11, "refund_id": 1, "quantity": 1, "refund_amount": Decimal("34.99"),
+         "status": "approved", "created_at": asked, "decided_at": decided},
+        {"order_item_id": 11, "refund_id": 2, "quantity": 1, "refund_amount": Decimal("34.99"),
+         "status": "requested", "created_at": asked, "decided_at": None},
+    ])
+    body = client.get("/orders", headers=auth_header()).json()
+    refunds = {item["order_item_id"]: item["refunds"] for order in body for item in order["items"]}
+    assert refunds == {4: [], 12: [], 20: [], 11: [
+        {"refund_id": 1, "quantity": 1, "refund_amount": 34.99, "status": "approved",
+         "created_at": "2026-11-25T09:00:00", "decided_at": "2026-11-26T12:00:00"},
+        {"refund_id": 2, "quantity": 1, "refund_amount": 34.99, "status": "requested",
+         "created_at": "2026-11-25T09:00:00", "decided_at": None},
+    ]}
 
 
 # --- SHOP-156: order status field (processing, in-transit, delivered) ---
