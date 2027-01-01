@@ -1,5 +1,13 @@
 import { apiRequest } from "./client";
 
+// SHOP-318, SHOP-319: POST /orders/{id}/refunds (the customer's own delivered order, backend SHOP-321).
+// body { order_item_id, quantity } → 201 { refund_id, order_item_id, quantity, refund_amount, status: "requested" }
+// 400 with a detail: not delivered, more than 30 days after the purchase, or more than can still be returned.
+export const requestRefund = (orderId, orderItemId, quantity, token) =>
+  apiRequest(`/orders/${encodeURIComponent(orderId)}/refunds`, {
+    method: "POST", body: { order_item_id: orderItemId, quantity }, token,
+  });
+
 // SHOP-323: GET /refunds?status= (sales manager only, backend SHOP-324). Default: the
 // requests still waiting for a decision.
 // → [{ id, order_id, customer_name, product_name, quantity, refund_amount, status, created_at }]

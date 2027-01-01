@@ -98,7 +98,7 @@ export default function PriceListPage() {
       {products.length === 0 ? (
         <div className="card empty-state">
           <span className="mono-xs">No products</span>
-          <h3>There are no products in the store yet.</h3>
+          <h2>There are no products in the store yet.</h2>
         </div>
       ) : (
         <>
@@ -122,7 +122,7 @@ export default function PriceListPage() {
           {shown.length === 0 ? (
             <div className="card empty-state">
               <span className="mono-xs">No match</span>
-              <h3>No product fits this filter.</h3>
+              <h2>No product fits this filter.</h2>
               <button type="button" className="btn btn-sm btn-ghost" onClick={() => { changeQuery(""); changeFilter("all"); }}>
                 Show all products
               </button>
@@ -140,12 +140,12 @@ export default function PriceListPage() {
                       <td>{p.name}{p.model && <div className="mono-xs">{p.model}</div>}</td>
                       <td className="muted">{p.category}</td>
                       <td>
-                        {p.price == null ? <span className="tag tag-warning">No price yet</span>
+                        {p.price == null ? <span className="tag tag-warning nowrap">No price yet</span>
                           : isDiscounted(p) ? (
                             <span className="mono-xs">
                               {formatRate(p.discount_rate)}% off · was <s>{formatPrice(p.original_price)}</s>
                             </span>
-                          ) : <span className="mono-xs">On sale</span>}
+                          ) : <span className="mono-xs nowrap">On sale</span>}
                       </td>
                       <td><PriceCell product={p} onSave={savePrice} /></td>
                     </tr>

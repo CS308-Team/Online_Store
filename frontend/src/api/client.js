@@ -10,6 +10,9 @@ export class ApiError extends Error {
   }
 }
 
+// SHOP-336: fired when the backend refuses a token (expired or invalid), so the app can log out
+export const SESSION_EXPIRED = "kozalak:session-expired";
+
 const TIMEOUT_MESSAGE = "The server took too long to answer. Please try again.";
 
 // Rejects with a status 0 error once `ms` have passed and cancels the request.
@@ -25,13 +28,16 @@ function withTimeout(request, ms, controller) {
 }
 
 // timeout (ms) is optional. Without it a request waits as long as the browser does.
-export async function apiRequest(path, { method = "GET", body, token, timeout } = {}) {
-  const headers = {};
-  if (body !== undefined) headers["Content-Type"] = "application/json";
+// headers: extra headers (e.g. the live chat's X-Guest-Session).
+// A FormData body (file upload) is sent as it is; any other body as JSON.
+export async function apiRequest(path, { method = "GET", body, token, timeout, headers: extra = {} } = {}) {
+  const isForm = typeof FormData !== "undefined" && body instanceof FormData;
+  const headers = { ...extra };
+  if (body !== undefined && !isForm) headers["Content-Type"] = "application/json";
   if (token) headers.Authorization = `Bearer ${token}`;
 
   const controller = timeout ? new AbortController() : null;
-  const options = { method, headers, body: body !== undefined ? JSON.stringify(body) : undefined };
+  const options = { method, headers, body: body === undefined ? undefined : isForm ? body : JSON.stringify(body) };
   if (controller) options.signal = controller.signal;
 
   let response;
@@ -44,6 +50,7 @@ export async function apiRequest(path, { method = "GET", body, token, timeout } 
   }
 
   const data = await response.json().catch(() => null);
+  if (response.status === 401 && token) window.dispatchEvent(new Event(SESSION_EXPIRED));
   if (!response.ok) throw new ApiError(response.status, data?.detail ?? null);
   return data;
 }

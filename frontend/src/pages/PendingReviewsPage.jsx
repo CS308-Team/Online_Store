@@ -81,7 +81,7 @@ export default function PendingReviewsPage() {
       {reviews.length === 0 ? (
         <div className="card empty-state">
           <span className="mono-xs">All caught up</span>
-          <h3>No comments are waiting for approval.</h3>
+          <h2>No comments are waiting for approval.</h2>
         </div>
       ) : (
         <ul className="pending-list">

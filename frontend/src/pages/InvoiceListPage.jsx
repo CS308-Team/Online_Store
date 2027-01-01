@@ -66,7 +66,7 @@ export default function InvoiceListPage() {
       {invoices.length === 0 ? (
         <div className="card empty-state">
           <span className="mono-xs">No invoices</span>
-          <h3>There are no orders yet.</h3>
+          <h2>There are no orders yet.</h2>
         </div>
       ) : (
         <div className="table-scroll">

@@ -8,6 +8,7 @@ import { ROLE_LABEL, homePathFor, menuFor } from "../auth/roles";
 import wordmarkUrl from "../assets/brand/wordmark.svg";
 import SearchBar from "./SearchBar";
 import CategoryMenu from "./CategoryMenu";
+import HeaderCount from "./HeaderCount";
 import NotificationMenu from "./NotificationMenu";
 
 // Top bar of the site: logo, search bar (SHOP-98), log in / log out (SHOP-108).
@@ -46,9 +47,8 @@ export default function Header() {
 
         <nav className="header-actions" aria-label="Account">
           {shopper && (
-            <NavLink to="/cart" className="mono header-menu-link header-cart"
-              aria-label={count ? `Cart, ${count} ${count === 1 ? "item" : "items"}` : "Cart, empty"}>
-              Cart{count > 0 && <span className="header-cart-count">{count}</span>}
+            <NavLink to="/cart" className="mono header-menu-link header-cart">
+              Cart<HeaderCount count={count} one="item" many="items" empty="empty" />
             </NavLink>
           )}
           {auth ? (
@@ -56,9 +56,8 @@ export default function Header() {
               {menuFor(auth.role).map((item) => {
                 const badge = item.badge === "pendingReviews" ? pendingReviews : 0;
                 return (
-                  <NavLink key={item.to} to={item.to} end={item.end} className="mono header-menu-link header-cart"
-                    aria-label={badge ? `${item.label}, ${badge} waiting for approval` : undefined}>
-                    {item.label}{badge > 0 && <span className="header-cart-count">{badge}</span>}
+                  <NavLink key={item.to} to={item.to} end={item.end} className="mono header-menu-link header-cart">
+                    {item.label}<HeaderCount count={badge} one="waiting for approval" many="waiting for approval" />
                   </NavLink>
                 );
               })}
@@ -67,9 +66,8 @@ export default function Header() {
                     {/* SHOP-277: wish list discount notifications */}
                     <NotificationMenu token={auth.token} />
                     {/* SHOP-274: wish list page, with how many products are saved */}
-                    <NavLink to="/wishlist" className="mono header-menu-link header-cart"
-                      aria-label={wishlistCount ? `Wish list, ${wishlistCount} ${wishlistCount === 1 ? "product" : "products"}` : "Wish list"}>
-                      Wish list{wishlistCount > 0 && <span className="header-cart-count">{wishlistCount}</span>}
+                    <NavLink to="/wishlist" className="mono header-menu-link header-cart">
+                      Wish list<HeaderCount count={wishlistCount} one="product" many="products" />
                     </NavLink>
                     <NavLink to="/orders" className="mono header-menu-link">Orders</NavLink>
                     <NavLink to="/profile" className="mono header-menu-link">Profile</NavLink>

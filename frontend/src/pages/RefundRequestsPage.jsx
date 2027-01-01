@@ -80,7 +80,7 @@ export default function RefundRequestsPage() {
       ) : refunds.length === 0 ? (
         <div className="card empty-state">
           <span className="mono-xs">All clear</span>
-          <h3>No refund requests waiting.</h3>
+          <h2>No refund requests waiting.</h2>
           <p className="muted">New requests from customers will appear here.</p>
         </div>
       ) : (

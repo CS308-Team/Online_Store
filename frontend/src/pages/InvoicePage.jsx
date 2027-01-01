@@ -29,7 +29,7 @@ export default function InvoicePage() {
     return (
       <section className="page page-message" role="alert">
         <span className="mono-xs">{notFound ? "Not found" : "Something went wrong"}</span>
-        <h2 className="form-title">{notFound ? "We couldn't find this invoice" : "Couldn't load the invoice"}</h2>
+        <h1 className="form-title">{notFound ? "We couldn't find this invoice" : "Couldn't load the invoice"}</h1>
         <Link to="/" className="link">Back to home</Link>
       </section>
     );

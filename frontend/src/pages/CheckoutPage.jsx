@@ -73,7 +73,7 @@ export default function CheckoutPage() {
         <div className="section-head"><h1 className="page-title">Checkout</h1></div>
         <div className="card empty-state">
           <span className="mono-xs">Cart is empty</span>
-          <h3>There’s nothing to pay for yet.</h3>
+          <h2>There’s nothing to pay for yet.</h2>
           <Link to="/" className="btn btn-ghost">Browse products</Link>
         </div>
       </section>
@@ -130,10 +130,12 @@ export default function CheckoutPage() {
         payment: toOrderPayment(values),
       }, auth.token);
       clear();
+      setValues(EMPTY); // SHOP-335: the card data is not kept after payment
       navigate(`/invoice/${order.order_id}`, { replace: true });
     } catch (error) {
       const info = describePaymentError(error);
       setSubmitting(false);
+      setValues((prev) => ({ ...prev, cvv: "" })); // SHOP-335: the security code is typed again, never kept
       // Expired login: the route guard sends the customer to the login page and back here
       if (info.loggedOut) { logout(); return; }
       setSubmitError({ error, info });
@@ -166,13 +168,14 @@ export default function CheckoutPage() {
           <fieldset className="card checkout-section">
             <legend className="mono-xs">Payment</legend>
             <FormField label="Name on card" autoComplete="cc-name" {...field("cardHolder")} />
-            <FormField label="Card number" inputMode="numeric" autoComplete="cc-number"
+            {/* SHOP-335: autoComplete off, so the browser doesn't offer to save the card */}
+            <FormField label="Card number" inputMode="numeric" autoComplete="off"
                        placeholder="1234 5678 9012 3456" maxLength={19}
                        {...field("cardNumber", formatCardNumber)} />
             <div className="checkout-row">
               <FormField label="Expiry date" inputMode="numeric" autoComplete="cc-exp"
                          placeholder="MM/YY" maxLength={5} {...field("expiry", formatExpiry)} />
-              <FormField label="Security code" inputMode="numeric" autoComplete="cc-csc"
+              <FormField label="Security code" inputMode="numeric" autoComplete="off"
                          placeholder="CVV" maxLength={3} {...field("cvv")} />
             </div>
             <p className="mono-xs checkout-note">We keep only the last 4 digits of your card.</p>

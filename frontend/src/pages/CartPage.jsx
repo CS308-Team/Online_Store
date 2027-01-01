@@ -60,7 +60,7 @@ export default function CartPage() {
         <div className="section-head"><h1 className="page-title">Your cart</h1></div>
         <div className="card empty-state">
           <span className="mono-xs">Cart is empty</span>
-          <h3>There’s nothing in your cart yet.</h3>
+          <h2>There’s nothing in your cart yet.</h2>
           <p className="muted">Find a record or a turntable you like and add it here.</p>
           <Link to="/" className="btn btn-ghost">Browse products</Link>
         </div>
