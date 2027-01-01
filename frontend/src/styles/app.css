@@ -575,3 +575,15 @@ main:focus { outline: none; }
 /* SHOP-347: long values (e-mail, address) wrap instead of pushing the page wider on phones */
 .spec-row dd { min-width: 0; overflow-wrap: anywhere; }
 .nowrap { white-space: nowrap; }
+
+/* SHOP-318, SHOP-319: returns in the order history */
+.order-item-return { margin-left: var(--space-2); flex-shrink: 0; }
+.order-item-return-closed { margin-left: var(--space-3); }
+.order-item-return-error { flex-basis: 100%; margin: var(--space-1) 0 0; }
+.return-quantity .select { min-width: 120px; }
+.return-amount { margin: 0; font-variant-numeric: tabular-nums; }
+.return-amount .mono-xs { margin-right: var(--space-2); }
+.return-deadline { margin: 0; }
+@media (max-width: 560px) {
+  .order-item-return, .order-item-return-closed { margin-left: 0; margin-top: var(--space-2); }
+}

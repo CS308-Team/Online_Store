@@ -1,6 +1,7 @@
 import { useEffect, useRef, useState } from "react";
 import { Link } from "react-router-dom";
 import { cancelOrder, getMyOrders } from "../api/orders";
+import { requestRefund } from "../api/refunds";
 import { useAuth } from "../auth/useAuth";
 import ConfirmDialog from "../components/ConfirmDialog";
 import OrderStatusBadge from "../components/OrderStatusBadge";
@@ -8,7 +9,7 @@ import RefundStatus from "../components/RefundStatus";
 import VinylLoader from "../components/VinylLoader";
 import { formatPrice } from "../utils/format";
 import { normalizeStatus, statusInfo } from "../utils/orderStatus";
-import { refundedTotal } from "../utils/refunds";
+import { refundedTotal, returnableQuantity, returnDeadline } from "../utils/refunds";
 
 // SHOP-287: an order can only be cancelled while it is still processing.
 const cancelErrorMessage = (error) => {
@@ -16,6 +17,17 @@ const cancelErrorMessage = (error) => {
   if (error.status === 400) return "This order can no longer be cancelled.";
   if (error.status === 404) return "This order no longer exists.";
   return "Couldn't cancel the order. Please try again.";
+};
+
+// SHOP-318, SHOP-319: the backend's reason, in the customer's words
+const returnErrorMessage = (error) => {
+  if (error.status === 0) return error.message;
+  const detail = typeof error.detail === "string" ? error.detail : "";
+  if (/30 days/i.test(detail)) return "The 30-day return period for this order has ended.";
+  if (/exceeds/i.test(detail)) return "You have already asked to return this product.";
+  if (/delivered/i.test(detail)) return "Only delivered products can be returned.";
+  if (error.status === 404) return "This product is no longer in your order.";
+  return "Couldn't send your return request. Please try again.";
 };
 
 // SHOP-125 (story SHOP-90): The customer sees their past orders and the status of each one.
@@ -38,22 +50,28 @@ function normalizeOrders(data) {
 
 export default function OrderHistoryPage() {
   const { auth, logout } = useAuth();
-  const [state, setState] = useState({ token: null, orders: null, error: null });
+  // loadedAt: when the list arrived, to check the 30-day return period (SHOP-318)
+  const [state, setState] = useState({ token: null, orders: null, error: null, loadedAt: 0 });
   const [reload, setReload] = useState(0);
   const latestRequest = useRef(0);
   // SHOP-287: order cancellation. confirming holds the order_id waiting for the dialog.
   const [confirming, setConfirming] = useState(null);
   const [cancelState, setCancelState] = useState({ busyId: null, errors: {} });
+  // SHOP-318, SHOP-319: returns. returning holds { order, item } while the form is open;
+  // busy and errors are kept per order item.
+  const [returning, setReturning] = useState(null);
+  const [returnState, setReturnState] = useState({ busyId: null, errors: {} });
 
   useEffect(() => {
     const request = ++latestRequest.current;
     getMyOrders(auth.token)
-      .then((data) => latestRequest.current === request && setState({ token: auth.token, orders: normalizeOrders(data), error: null }))
+      .then((data) => latestRequest.current === request
+        && setState({ token: auth.token, orders: normalizeOrders(data), error: null, loadedAt: Date.now() }))
       .catch((error) => {
         if (latestRequest.current !== request) return;
         // token refused: log out; the route guard sends the user to the login page
         if (error.status === 401) logout();
-        else setState({ token: auth.token, orders: null, error });
+        else setState({ token: auth.token, orders: null, error, loadedAt: 0 });
       });
   }, [auth.token, reload, logout]);
 
@@ -83,6 +101,30 @@ export default function OrderHistoryPage() {
       .finally(() => setCancelState((c) => ({ ...c, busyId: null })));
   };
 
+  // SHOP-319: after the request, the item shows "Refund requested" (SHOP-327) right away
+  const runReturn = (orderId, item, quantity) => {
+    const itemId = item.order_item_id;
+    setReturning(null);
+    setReturnState((r) => ({ busyId: itemId, errors: { ...r.errors, [itemId]: "" } }));
+    requestRefund(orderId, itemId, quantity, auth.token)
+      .then((created) => {
+        const refund = {
+          id: created?.refund_id, quantity, status: "requested",
+          refund_amount: created?.refund_amount ?? Number(item.unit_price) * quantity,
+          created_at: new Date().toISOString(), decided_at: null,
+        };
+        setState((s) => ({
+          ...s,
+          orders: s.orders.map((o) => (o.order_id !== orderId ? o : {
+            ...o,
+            items: o.items.map((it) => (it.order_item_id === itemId ? { ...it, refunds: [...(it.refunds ?? []), refund] } : it)),
+          })),
+        }));
+      })
+      .catch((error) => setReturnState((r) => ({ ...r, errors: { ...r.errors, [itemId]: returnErrorMessage(error) } })))
+      .finally(() => setReturnState((r) => ({ ...r, busyId: null })));
+  };
+
   const confirmingOrder = confirming == null ? null : orders.find((o) => o.order_id === confirming);
 
   return (
@@ -105,7 +147,9 @@ export default function OrderHistoryPage() {
             <OrderCard key={order.order_id} order={order}
               busy={cancelState.busyId === order.order_id}
               error={cancelState.errors[order.order_id]}
-              onRequestCancel={() => setConfirming(order.order_id)} />
+              onRequestCancel={() => setConfirming(order.order_id)}
+              returnState={returnState} now={state.loadedAt}
+              onRequestReturn={(item) => setReturning({ order, item })} />
           ))}
         </ol>
       )}
@@ -118,13 +162,52 @@ export default function OrderHistoryPage() {
           onConfirm={() => runCancel(confirmingOrder.order_id)}
           onCancel={() => setConfirming(null)} />
       )}
+
+      {returning && (
+        <ReturnDialog order={returning.order} item={returning.item}
+          onConfirm={(quantity) => runReturn(returning.order.order_id, returning.item, quantity)}
+          onCancel={() => setReturning(null)} />
+      )}
     </section>
   );
 }
 
 const STEPS = ["Processing", "In transit", "Delivered"];
 
-function OrderCard({ order, busy, error, onRequestCancel }) {
+// SHOP-319: choose how many to return and see the money that comes back
+// (the price paid, so a discount at purchase stays applied: SHOP-322)
+function ReturnDialog({ order, item, onConfirm, onCancel }) {
+  const max = returnableQuantity(item);
+  const [quantity, setQuantity] = useState(1);
+  const name = item.product_name ?? `Product #${item.product_id}`;
+  const deadline = formatDate(returnDeadline(order));
+  const selectId = `return-quantity-${item.order_item_id}`;
+  return (
+    <ConfirmDialog
+      title={`Return ${name}?`}
+      message="The sales manager checks your request. When it is approved, the money goes back to your card and the product goes back to the store."
+      confirmLabel="Request return"
+      onConfirm={() => onConfirm(quantity)}
+      onCancel={onCancel}>
+      {max > 1 && (
+        <div className="sort-select return-quantity">
+          <label htmlFor={selectId} className="mono-xs">How many?</label>
+          <span className="sort-select-control">
+            <select id={selectId} className="select" value={quantity} onChange={(e) => setQuantity(Number(e.target.value))}>
+              {Array.from({ length: max }, (_, i) => i + 1).map((n) => <option key={n} value={n}>{n} of {max}</option>)}
+            </select>
+          </span>
+        </div>
+      )}
+      <p className="return-amount">
+        <span className="mono-xs">You get back</span> <strong data-testid="return-amount">{formatPrice(Number(item.unit_price) * quantity)}</strong>
+      </p>
+      {deadline && <p className="mono-xs muted return-deadline">You can return products from this order until {deadline}.</p>}
+    </ConfirmDialog>
+  );
+}
+
+function OrderCard({ order, busy, error, onRequestCancel, returnState, onRequestReturn, now }) {
   const { step } = statusInfo(order.status);
   // SHOP-185: products can be reviewed once the order is delivered
   const delivered = normalizeStatus(order.status) === "delivered";
@@ -132,6 +215,9 @@ function OrderCard({ order, busy, error, onRequestCancel }) {
   const canCancel = normalizeStatus(order.status) === "processing";
   const date = formatDate(order.created_at);
   const refunded = refundedTotal(order); // SHOP-327
+  // SHOP-318: delivered products can be returned for 30 days after the purchase
+  const deadline = returnDeadline(order);
+  const returnOpen = delivered && deadline !== null && now <= deadline.getTime();
   return (
     <li className="card order-card">
       <header className="order-card-head">
@@ -169,7 +255,22 @@ function OrderCard({ order, busy, error, onRequestCancel }) {
                   Write a review
                 </Link>
               )}
+              {delivered && item.order_item_id != null && returnableQuantity(item) > 0 && (
+                returnOpen ? (
+                  <button type="button" className="btn btn-sm btn-ghost order-item-return"
+                    disabled={returnState.busyId === item.order_item_id}
+                    aria-label={`Return ${item.product_name ?? `product #${item.product_id}`}`}
+                    onClick={() => onRequestReturn(item)}>
+                    {returnState.busyId === item.order_item_id ? "Sending…" : "Return"}
+                  </button>
+                ) : (
+                  <span className="mono-xs muted order-item-return-closed">Return period ended</span>
+                )
+              )}
               <RefundStatus item={item} />
+              {returnState.errors[item.order_item_id] && (
+                <p className="field-error order-item-return-error" role="alert">{returnState.errors[item.order_item_id]}</p>
+              )}
             </li>
           ))}
         </ul>
