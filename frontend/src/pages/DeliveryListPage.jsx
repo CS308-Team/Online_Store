@@ -1,6 +1,6 @@
 import { useEffect, useState } from "react";
 import { useSearchParams } from "react-router-dom";
-import { getDeliveryOrders, updateOrderStatus } from "../api/orders";
+import { deliveryIds, getDeliveries, getDeliveryOrders, updateOrderStatus } from "../api/orders";
 import { useAuth } from "../auth/useAuth";
 import ConfirmDialog from "../components/ConfirmDialog";
 import ErrorState from "../components/ErrorState";
@@ -18,6 +18,12 @@ const FILTERS = [
   { value: "in-transit", label: "In transit" },
   { value: "delivered", label: "Delivered" },
 ];
+
+// Adds each product's delivery id (requirement 12: a delivery list shows the delivery ID)
+const withDeliveryIds = (orders, ids) => orders.map((o) => ({
+  ...o,
+  items: o.items.map((item) => ({ ...item, delivery_id: item.delivery_id ?? ids.get(`${o.order_id}:${item.product_id}`) })),
+}));
 
 const statusErrorMessage = (err) => {
   if (err.status === 0) return err.message;
@@ -40,8 +46,10 @@ export default function DeliveryListPage() {
 
   useEffect(() => {
     let active = true;
-    getDeliveryOrders(auth.token)
-      .then((orders) => active && setState({ loading: false, orders, error: null }))
+    // the delivery ids come from a second list; if it fails, the page still works without them
+    const ids = getDeliveries(auth.token).then(deliveryIds).catch(() => new Map());
+    Promise.all([getDeliveryOrders(auth.token), ids])
+      .then(([orders, idMap]) => active && setState({ loading: false, orders: withDeliveryIds(orders, idMap), error: null }))
       .catch((error) => active && setState({ loading: false, orders: [], error }));
     return () => { active = false; };
   }, [auth.token, reload]);
@@ -136,8 +144,10 @@ export default function DeliveryListPage() {
                     <ul className="delivery-items">
                       {o.items.map((item) => (
                         <li key={item.product_id}>
-                          <span>{item.product_name}</span> <span className="mono-xs">× {item.quantity}</span>
-                          <div className="mono-xs">ID {item.product_id}</div>
+                          <span>{item.product_name}</span>{" "}
+                          <span className="mono-xs nowrap">× {item.quantity}{o.items.length > 1 && ` · ${formatPrice(item.total_price)}`}</span>
+                          {item.delivery_id != null && <div className="mono-xs">Delivery ID {item.delivery_id}</div>}
+                          <div className="mono-xs">Product ID {item.product_id}</div>
                         </li>
                       ))}
                     </ul>

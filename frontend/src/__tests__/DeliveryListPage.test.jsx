@@ -59,7 +59,7 @@ describe("DeliveryListPage", () => {
     expect(screen.getByText("#5")).toBeTruthy();
     expect(screen.getAllByText("Ayse Demir").length).toBe(2);
     expect(screen.getAllByText("ID 3").length).toBe(2);
-    expect(screen.getByText("ID 1")).toBeTruthy();
+    expect(screen.getByText("Product ID 1")).toBeTruthy();
     expect(screen.getByText("× 2")).toBeTruthy();
     expect(screen.getByText("₺13,400")).toBeTruthy();
     expect(screen.getAllByText("Kadikoy, Istanbul").length).toBe(2);
@@ -228,5 +228,55 @@ describe("DeliveryListPage", () => {
     await waitFor(() => expect(screen.getAllByRole("row").length).toBe(2));
     expect(screen.queryByText("#5")).toBeNull();
     expect(chip("In transit").textContent).toBe("In transit 1");
+  });
+});
+
+// GET /deliveries: one row per delivery, with its own id (the grouped list has none)
+const deliveryRows = [
+  { id: 11, order_id: 5, user_id: 3, product_id: 1, quantity: 1, total_price: "12500.00", address: "Kadikoy, Istanbul", completed: 0, status: "processing" },
+  { id: 12, order_id: 5, user_id: 3, product_id: 7, quantity: 1, total_price: "900.00", address: "Kadikoy, Istanbul", completed: 0, status: "processing" },
+  { id: 14, order_id: 6, user_id: 4, product_id: 7, quantity: 2, total_price: "1800.00", address: "Cankaya, Ankara", completed: 1, status: "delivered" },
+  { id: 19, order_id: 8, user_id: 3, product_id: 2, quantity: 1, total_price: "450.00", address: "Kadikoy, Istanbul", completed: 0, status: "processing" },
+];
+
+function mockBoth({ rowsStatus = 200 } = {}) {
+  return vi.spyOn(globalThis, "fetch").mockImplementation(async (url) => {
+    if (String(url).endsWith("/deliveries")) {
+      return { ok: rowsStatus < 400, status: rowsStatus, json: async () => (rowsStatus < 400 ? deliveryRows : { detail: "boom" }) };
+    }
+    return { ok: true, status: 200, json: async () => orders };
+  });
+}
+const productLine = (row, name) => within(row).getByText(name).closest("li");
+
+describe("DeliveryListPage delivery IDs", () => {
+  it("shows the delivery ID of every product, taken from GET /deliveries", async () => {
+    const spy = mockBoth();
+    renderPage();
+    await screen.findByText("Rega Planar 1");
+    const call = spy.mock.calls.find(([url]) => String(url).endsWith("/deliveries"));
+    expect(call[1].headers.Authorization).toBe("Bearer t0k");
+    const order5 = screen.getByText("#5").closest("tr");
+    expect(within(productLine(order5, "Rega Planar 1")).getByText("Delivery ID 11")).toBeTruthy();
+    expect(within(productLine(order5, "Blue Train LP")).getByText("Delivery ID 12")).toBeTruthy();
+    const order6 = screen.getByText("#6").closest("tr");
+    expect(within(order6).getByText("Delivery ID 14")).toBeTruthy();
+  });
+
+  it("shows each product's price when an order has several products", async () => {
+    mockBoth();
+    renderPage();
+    await screen.findByText("Rega Planar 1");
+    const order5 = screen.getByText("#5").closest("tr");
+    expect(productLine(order5, "Rega Planar 1").textContent).toContain("· ₺12,500");
+    expect(productLine(order5, "Blue Train LP").textContent).toContain("· ₺900");
+  });
+
+  it("still shows the list when GET /deliveries fails", async () => {
+    mockBoth({ rowsStatus: 500 });
+    renderPage();
+    expect(await screen.findByText("Rega Planar 1")).toBeTruthy();
+    expect(screen.queryByText(/Delivery ID/)).toBeNull();
+    expect(screen.queryByRole("alert")).toBeNull();
   });
 });
