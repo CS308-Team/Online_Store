@@ -1,15 +1,23 @@
 import { apiRequest } from "./client";
 
-// GET /deliveries (product manager only). One row per ordered product:
-// { id, order_id, user_id, product_id, quantity, total_price, address, completed, status }
-// The page uses customer_id and delivery_address, so the backend names are mapped here.
-const toDelivery = (d) => ({
-  ...d,
-  customer_id: d.customer_id ?? d.user_id,
-  delivery_address: d.delivery_address ?? d.address,
-});
+// SHOP-365: GET /deliveries/orders (product manager only, backend SHOP-364). One entry per order:
+// { order_id, status, created_at, delivered_at, total_price, customer_id, customer_name,
+//   address, completed, items: [{ product_id, product_name, quantity, total_price }] }
+export const getDeliveryOrders = (token) => apiRequest("/deliveries/orders", { token });
 
-export const getDeliveries = async (token) => (await apiRequest("/deliveries", { token })).map(toDelivery);
+// GET /deliveries (product manager only): one row per delivery, with its own id.
+// [{ id, order_id, user_id, product_id, quantity, total_price, address, completed, status }]
+// The list above has no delivery id, so the deliveries page takes it from here.
+export const getDeliveries = (token) => apiRequest("/deliveries", { token });
+
+// "orderId:productId" → delivery id. An order has one delivery row per product (SHOP-210).
+export function deliveryIds(rows) {
+  const ids = new Map();
+  for (const row of Array.isArray(rows) ? rows : []) {
+    if (row?.id != null) ids.set(`${row.order_id}:${row.product_id}`, row.id);
+  }
+  return ids;
+}
 
 // GET /orders/{id}/invoice (only the customer who placed the order):
 // { order_id, created_at, status, total_price, card_last4, delivery_address,

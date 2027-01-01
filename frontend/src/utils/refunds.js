@@ -28,3 +28,22 @@ export function refundedTotal(order) {
     .reduce((sum, r) => sum + Math.round(Number(r.refund_amount) * 100), 0);
   return cents / 100;
 }
+
+// SHOP-318: a delivered product can be returned within 30 days of the purchase (requirement 16).
+// The backend checks the same rule with its own clock, so this only decides what to show.
+export const RETURN_DAYS = 30;
+const DAY = 24 * 60 * 60 * 1000;
+
+// The last moment a return can be asked for, or null when the order date is unknown
+export function returnDeadline(order) {
+  const bought = Date.parse(order?.created_at);
+  return Number.isNaN(bought) ? null : new Date(bought + RETURN_DAYS * DAY);
+}
+
+// How many of the item can still be returned. A rejected request gives its items back.
+export function returnableQuantity(item) {
+  const asked = refundsOf(item)
+    .filter((r) => r.status !== "rejected")
+    .reduce((sum, r) => sum + Number(r.quantity), 0);
+  return Math.max(0, Number(item?.quantity ?? 0) - asked);
+}

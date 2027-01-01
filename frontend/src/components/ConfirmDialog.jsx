@@ -1,6 +1,9 @@
 import { useEffect, useRef } from "react";
 
-export default function ConfirmDialog({ title, message, confirmLabel = "Confirm", onConfirm, onCancel }) {
+const FOCUSABLE = "button:not([disabled]), select:not([disabled]), input:not([disabled])";
+
+// children: optional extra content between the message and the buttons (e.g. a quantity picker)
+export default function ConfirmDialog({ title, message, confirmLabel = "Confirm", onConfirm, onCancel, children }) {
   const confirmRef = useRef(null);
   const cancelRef = useRef(onCancel);
   useEffect(() => { cancelRef.current = onCancel; });
@@ -16,7 +19,7 @@ export default function ConfirmDialog({ title, message, confirmLabel = "Confirm"
     const onKey = (e) => {
       if (e.key === "Escape") { cancelRef.current(); return; }
       if (e.key !== "Tab") return;
-      const buttons = [...(dialogRef.current?.querySelectorAll("button:not([disabled])") ?? [])];
+      const buttons = [...(dialogRef.current?.querySelectorAll(FOCUSABLE) ?? [])];
       if (buttons.length === 0) return;
       const first = buttons[0];
       const last = buttons[buttons.length - 1];
@@ -37,6 +40,7 @@ export default function ConfirmDialog({ title, message, confirmLabel = "Confirm"
         aria-describedby="dialog-message" ref={dialogRef} onClick={(e) => e.stopPropagation()}>
         <h2 id="dialog-title" className="dialog-title">{title}</h2>
         <p id="dialog-message" className="muted">{message}</p>
+        {children}
         <div className="dialog-buttons">
           <button type="button" className="btn btn-ghost" onClick={onCancel}>Cancel</button>
           <button type="button" className="btn" ref={confirmRef} onClick={onConfirm}>{confirmLabel}</button>

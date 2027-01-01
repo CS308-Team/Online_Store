@@ -31,6 +31,7 @@ const ADMIN_PAGES = [
   ["/sales/revenue", "Sales Manager"],
   ["/sales/refunds", "Sales Manager"],
   ["/support", "Support Agent"],
+  ["/support/chats/5", "Support Agent"],
 ];
 
 const b64 = (obj) => btoa(JSON.stringify(obj)).replace(/=+$/, "");

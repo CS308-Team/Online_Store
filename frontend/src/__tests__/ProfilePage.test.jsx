@@ -52,11 +52,21 @@ describe("ProfilePage (SHOP-126)", () => {
     expect(screen.getByText("Orta Mah. Üniversite Cd. 27, Tuzla, Istanbul")).toBeTruthy();
   });
 
-  it("does not show the tax ID", async () => {
+  it("shows the customer ID and tax ID (final demo step 1.2)", async () => {
     mockFetch(me);
     renderPage();
     await screen.findByRole("heading", { level: 1 });
-    expect(screen.queryByText("12345678901")).toBeNull();
+    const row = (label) => screen.getByText(label, { selector: "dt" }).closest(".spec-row");
+    expect(row("Customer ID").querySelector("dd").textContent).toBe("7");
+    expect(row("Tax ID").querySelector("dd").textContent).toBe("12345678901");
+  });
+
+  it("says when the tax ID is missing", async () => {
+    mockFetch({ ...me, tax_id: null });
+    renderPage();
+    await screen.findByRole("heading", { level: 1 });
+    const taxRow = screen.getByText("Tax ID", { selector: "dt" }).closest(".spec-row");
+    expect(taxRow.querySelector("dd").textContent).toBe("Not added");
   });
 
   it("logs out when the token is refused", async () => {

@@ -18,9 +18,9 @@ describe("stockLabel (SHOP-366)", () => {
     expect(stockLabel(5).text).toBe("Only 5 left");
   });
 
-  it("hides the number when there are plenty", () => {
-    expect(stockLabel(6)).toEqual({ text: "In stock", className: "text-ok" });
-    expect(stockLabel(120).text).toBe("In stock");
+  it("shows the exact number when there are more than 5", () => {
+    expect(stockLabel(6)).toEqual({ text: "In stock: 6", className: "text-ok" });
+    expect(stockLabel(120).text).toBe("In stock: 120");
   });
 
   it("treats a missing stock as out of stock", () => {
@@ -45,9 +45,8 @@ describe("Stock on product cards (SHOP-366)", () => {
     expect(screen.getByText("Only 2 left")).toBeTruthy();
   });
 
-  it("product C: In stock, no number", () => {
+  it("product C: In stock: 40", () => {
     card(40);
-    expect(screen.getByText("In stock")).toBeTruthy();
-    expect(screen.queryByText(/40/)).toBeNull();
+    expect(screen.getByText("In stock: 40")).toBeTruthy();
   });
 });

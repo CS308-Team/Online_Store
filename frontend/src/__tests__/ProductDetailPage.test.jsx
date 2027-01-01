@@ -52,6 +52,9 @@ describe("ProductDetailPage", () => {
       expect(screen.getByText(text)).toBeTruthy();
     }
     expect(screen.getAllByText("Turntables").length).toBeGreaterThan(0); // category name, not id
+    // SHOP-367: the product ID is shown in Details
+    const idRow = screen.getByText("Product ID").closest(".spec-row");
+    expect(idRow.querySelector("dd").textContent).toBe("7");
     expect(screen.getByText("₺249.99")).toBeTruthy();
   });
 
@@ -62,11 +65,10 @@ describe("ProductDetailPage", () => {
     expect(screen.getByRole("button", { name: "Add to cart" }).disabled).toBe(false);
   });
 
-  it("shows only \"In stock\", without the number, when there are plenty (SHOP-366)", async () => {
+  it("shows the exact number when there are more than 5 (SHOP-366)", async () => {
     mockApi({ item: product(20) });
     renderPage();
-    expect(await screen.findByText("In stock")).toBeTruthy();
-    expect(screen.queryByText(/20/)).toBeNull();
+    expect(await screen.findByText("In stock: 20")).toBeTruthy();
     expect(screen.getByRole("button", { name: "Add to cart" }).disabled).toBe(false);
   });
 

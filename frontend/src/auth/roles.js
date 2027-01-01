@@ -30,7 +30,7 @@ export const ROLE_MENU = {
     { to: "/product-manager/deliveries", label: "Deliveries" },
     { to: "/product-manager/reviews", label: "Comments", badge: "pendingReviews" }, // SHOP-188, SHOP-189
   ],
-  "Support Agent": [{ to: "/support", label: "Support dashboard" }],
+  "Support Agent": [{ to: "/support", label: "Live chats" }], // SHOP-295
 };
 
 export const menuFor = (role) => ROLE_MENU[role] ?? [];
