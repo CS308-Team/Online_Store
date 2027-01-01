@@ -5,6 +5,7 @@ import { useAuth } from "../auth/useAuth";
 import VinylLoader from "../components/VinylLoader";
 
 // SHOP-126 (story SHOP-91): The customer sees their name, e-mail and home address.
+// The final demo also asks for the customer's ID and tax ID (requirement 14).
 // Data comes from GET /me with the login token, so it is always the saved version.
 export default function ProfilePage() {
   const { auth, logout } = useAuth();
@@ -50,7 +51,12 @@ export default function ProfilePage() {
       <div className="card profile-card">
         <h2 className="mono-xs product-section-label">Personal details</h2>
         <dl className="spec-list">
+          <div className="spec-row"><dt className="mono-xs">Customer ID</dt><dd>{user.id}</dd></div>
           <div className="spec-row"><dt className="mono-xs">Name</dt><dd>{user.name}</dd></div>
+          <div className="spec-row">
+            <dt className="mono-xs">Tax ID</dt>
+            <dd>{user.tax_id || <span className="muted">Not added</span>}</dd>
+          </div>
           <div className="spec-row"><dt className="mono-xs">E-mail</dt><dd>{user.email}</dd></div>
           <div className="spec-row">
             <dt className="mono-xs">Home address</dt>
