@@ -8,7 +8,7 @@ import pymysql
 import bcrypt
 import jwt
 from dotenv import load_dotenv
-from pydantic import BaseModel, EmailStr, Field
+from pydantic import BaseModel, EmailStr, Field, field_validator
 from fastapi import BackgroundTasks, Depends, FastAPI, HTTPException, Query, Response
 from fastapi.security import HTTPAuthorizationCredentials, HTTPBearer
 from typing import Literal
@@ -40,6 +40,9 @@ ORDER_STATUSES = (ORDER_PROCESSING, ORDER_IN_TRANSIT, ORDER_DELIVERED, ORDER_CAN
 app = FastAPI()
 
 
+MAX_PASSWORD_BYTES = 72
+MAX_STOCK = 1_000_000  # larger numbers do not fit the INT column and answered 500
+
 #this shows the restrictions of the user while they are entering their information in the signup page
 class RegisterRequest(BaseModel):
     name: str = Field(min_length=2, max_length=200)
@@ -47,6 +50,14 @@ class RegisterRequest(BaseModel):
     email: EmailStr
     home_address: str = Field(min_length=5)
     password: str = Field(min_length=8,max_length=72)
+
+    # bcrypt takes at most 72 bytes, and letters like ş or ğ are 2 bytes each
+    @field_validator("password")
+    @classmethod
+    def password_fits_bcrypt(cls, value: str) -> str:
+        if len(value.encode("utf-8")) > MAX_PASSWORD_BYTES:
+            raise ValueError("Password is too long")
+        return value
 
 #card information restrictions 
 class PaymentRequest(BaseModel):
@@ -75,7 +86,7 @@ class OrderStatusUpdate(BaseModel):
     #FASTAPI would return 422 error if the status is different than one of these 
 
 class StockQuantity(BaseModel):
-    stock : int = Field(ge=0)
+    stock : int = Field(ge=0, le=MAX_STOCK)
 
 # SHOP-268: the price the sales manager sets
 class PriceRequest(BaseModel):
@@ -94,7 +105,7 @@ class ProductRequest(BaseModel):
     model: str = Field(min_length=1, max_length=100)
     serial_number: str = Field(min_length=1, max_length=100)
     description: str = Field(min_length=1)
-    quantity_in_stock: int = Field(ge=0)
+    quantity_in_stock: int = Field(ge=0, le=MAX_STOCK)
     warranty_status: str = Field(min_length=1, max_length=100)
     distributor: str = Field(min_length=1, max_length=200)
     category_id: int
@@ -120,6 +131,8 @@ def get_connection():
         password="store",
         database="store",
         cursorclass=pymysql.cursors.DictCursor,
+        # The MySQL container runs in UTC, so new orders and chat messages were shown 3 hours early
+        init_command="SET time_zone = '+03:00'",
     )
 
 def is_card_expired(month: int, year: int) -> bool :
@@ -140,6 +153,8 @@ def hash_password(password: str) -> str:
     return bcrypt.hashpw(password.encode("utf-8"), bcrypt.gensalt()).decode("utf-8")
 
 def check_password(password: str, password_hash: str) -> bool:
+    if len(password.encode("utf-8")) > MAX_PASSWORD_BYTES:
+        return False  # no account can have it, and bcrypt raises an error for it
     return bcrypt.checkpw(password.encode("utf-8"), password_hash.encode("utf-8"))
 
 def create_access_token(user_id: int, role: str) -> str:
@@ -215,7 +230,7 @@ NOT_ON_SALE = "This product has no price yet and cannot be bought"
 
 
 def get_stock(cursor, product_id: int) -> int:
-    cursor.execute("SELECT quantity_in_stock, price FROM products WHERE id = %s", (product_id,))
+    cursor.execute("SELECT quantity_in_stock, IF(is_active, price, NULL) AS price FROM products WHERE id = %s", (product_id,))
     row = cursor.fetchone()
     if row is None:
         raise HTTPException(status_code=404, detail="Product not found")
@@ -390,15 +405,15 @@ def register(data: RegisterRequest):
             cursor.execute("SELECT id FROM roles WHERE name = %s", (CUSTOMER,))
             customer_role_id = cursor.fetchone()["id"]
             # (c) Kullanıcıyı hash'lenmiş şifreyle ve Customer rolüyle kaydet
-            cursor.execute( 
-                
-                
-                
-                "INSERT INTO users (name, tax_id, email, home_address, password_hash) "
-                "VALUES (%s, %s, %s, %s, %s)",
-                (data.name, data.tax_id, email, data.home_address,
-                 hash_password(data.password)),
-            )
+            try:
+                cursor.execute(
+                    "INSERT INTO users (name, tax_id, email, home_address, password_hash) "
+                    "VALUES (%s, %s, %s, %s, %s)",
+                    (data.name, data.tax_id, email, data.home_address,
+                     hash_password(data.password)),
+                )
+            except pymysql.err.IntegrityError:  # registered by another request after the check in (b)
+                raise HTTPException(status_code=409, detail="This e-mail is already registered")
             user_id = cursor.lastrowid               # (d)
         connection.commit()                          # (e)
     finally:
@@ -584,11 +599,21 @@ def create_order(data: OrderRequest, current_user: dict = Depends(require_role(C
     try:
         connection.begin()
 
+        # One line per product: the same product twice was checked against the stock separately, so the
+        # stock could go below 0. Sorted: two orders lock the products in the same order, no deadlock.
+        quantities = {}
+        for item in data.items:
+            quantities[item.product_id] = quantities.get(item.product_id, 0) + item.quantity
+        order_lines = [OrderItemRequest(product_id=product_id, quantity=quantity)
+                       for product_id, quantity in sorted(quantities.items())]
+
         total = 0
         prices = {}
-        for item in data.items:
+        for item in order_lines:
             cursor.execute(
-                "SELECT price, quantity_in_stock FROM products WHERE id = %s FOR UPDATE",
+                # a deactivated product (SHOP-230) has no price here, so it is refused below
+                "SELECT IF(is_active, price, NULL) AS price, quantity_in_stock "
+                "FROM products WHERE id = %s FOR UPDATE",
                 (item.product_id,),
             )
             product = cursor.fetchone()
@@ -610,7 +635,7 @@ def create_order(data: OrderRequest, current_user: dict = Depends(require_role(C
         )
         order_id = cursor.lastrowid
 
-        for item in data.items:
+        for item in order_lines:
             cursor.execute(
                 "INSERT INTO deliveries (order_id, user_id, product_id , quantity, total_price, address)"
                 "VALUES (%s, %s, %s, %s, %s, %s)",
@@ -983,6 +1008,7 @@ def has_delivered(cursor, user_id, product_id) -> bool:
     cursor.execute(
         "SELECT 1 FROM deliveries d JOIN orders o ON o.id = d.order_id "
         "WHERE d.user_id = %s AND d.product_id = %s "
+        "AND o.status <> 'cancelled' "  # cancelling also completes the delivery, but nothing was delivered
         "AND (d.completed = TRUE OR o.status = 'delivered') LIMIT 1",
         (user_id, product_id))
     return cursor.fetchone() is not None
